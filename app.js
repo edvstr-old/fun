@@ -1,0 +1,691 @@
+"use strict";
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const games = [
+  { id: "spinner", name: "Spinner", subtitle: "Spin a colour wheel" },
+  { id: "plink", name: "Plink Plonk", subtitle: "Drop tiny balls" },
+  { id: "blobby", name: "Blobby", subtitle: "Pop shifting blobs" },
+  { id: "bubbly", name: "Bubbly", subtitle: "Float and pop" },
+  { id: "rippledrop", name: "Rippledrop", subtitle: "Catch the perfect pulse" },
+  { id: "drawsound", name: "Drawsound", subtitle: "Draw a soundscape" },
+  { id: "mirror", name: "Mirror Drawing", subtitle: "Reflect a colourful drawing" }
+];
+
+const state = {
+  sound: false,
+  calm: false,
+  volume: 0.55,
+  current: null,
+  animation: null
+};
+
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+  catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch { /* Storage can be unavailable in private contexts. */ }
+}
+
+const ambientCanvas = $("#ambientCanvas");
+const ambientCtx = ambientCanvas.getContext("2d");
+let ambientMarks = [];
+
+function resizeAmbient() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  ambientCanvas.width = innerWidth * dpr;
+  ambientCanvas.height = innerHeight * dpr;
+  ambientCanvas.style.width = innerWidth + "px";
+  ambientCanvas.style.height = innerHeight + "px";
+  ambientCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!ambientMarks.length) {
+    ambientMarks = Array.from({ length: Math.min(88, Math.floor(innerWidth * innerHeight / 13000)) }, () => newMark(true));
+  }
+}
+
+function newMark(initial = false) {
+  const colours = ["#615cff", "#9b65ff", "#ef557e", "#57a1ff"];
+  return {
+    x: Math.random() * innerWidth,
+    y: Math.random() * innerHeight,
+    vx: (Math.random() - .5) * .12,
+    vy: (Math.random() - .5) * .12,
+    r: 1 + Math.random() * 3.2,
+    colour: colours[Math.floor(Math.random() * colours.length)],
+    alpha: initial ? Math.random() * .8 : 0,
+    life: 80 + Math.random() * 280,
+    wobble: Math.random() * 6.28
+  };
+}
+
+function drawAmbient(t) {
+  ambientCtx.clearRect(0, 0, innerWidth, innerHeight);
+  ambientMarks.forEach((mark, index) => {
+    mark.life -= 1;
+    if (mark.life <= 0) ambientMarks[index] = newMark(false);
+    else {
+      mark.x += mark.vx + Math.sin(t * .0003 + mark.wobble) * .035;
+      mark.y += mark.vy + Math.cos(t * .00025 + mark.wobble) * .035;
+      mark.alpha += mark.life > 220 ? .004 : -.006;
+      mark.alpha = Math.max(0, Math.min(.82, mark.alpha));
+      ambientCtx.globalAlpha = mark.alpha;
+      ambientCtx.fillStyle = mark.colour;
+      ambientCtx.beginPath();
+      ambientCtx.ellipse(mark.x, mark.y, mark.r * (1 + Math.sin(t*.001+mark.wobble)*.15), mark.r, mark.wobble, 0, Math.PI*2);
+      ambientCtx.fill();
+    }
+  });
+  ambientCtx.globalAlpha = 1;
+  if (!state.calm) requestAnimationFrame(drawAmbient);
+  else setTimeout(() => requestAnimationFrame(drawAmbient), 180);
+}
+
+window.addEventListener("resize", resizeAmbient);
+resizeAmbient();
+requestAnimationFrame(drawAmbient);
+
+function makeCard(game) {
+  const card = document.createElement("button");
+  card.className = "game-card";
+  card.setAttribute("aria-label", `Open ${game.name}`);
+  card.innerHTML = `<div class="card-art"><canvas class="card-preview" data-preview="${game.id}"></canvas></div><h2 class="card-title">${game.name}</h2>`;
+  card.addEventListener("click", () => openGame(game.id));
+  return card;
+}
+
+$("#gameGrid").replaceChildren(...games.map(makeCard));
+initialiseCardPreviews();
+
+function openGame(id) {
+  const game = games.find(item => item.id === id);
+  if (!game) return;
+  state.current = id;
+  $("#hub").style.opacity = "0";
+  $("#hub").style.pointerEvents = "none";
+  const stage = $("#gameStage");
+  stage.hidden = false;
+  stage.innerHTML = `<div class="stage-header"><h2>${game.name}</h2><button class="icon-button" id="closeGame" aria-label="Close ${game.name}">×</button></div><div class="stage-content" id="stageContent"></div>`;
+  $("#closeGame").addEventListener("click", closeGame);
+  const content = $("#stageContent");
+  if (id === "spinner") renderSpinner(content);
+  if (id === "plink") renderPlink(content);
+  if (id === "blobby") renderBlobby(content);
+  if (id === "bubbly") renderBubbly(content);
+  if (id === "rippledrop") renderRippledrop(content);
+  if (id === "drawsound") renderDrawsound(content);
+  if (id === "mirror") renderMirror(content);
+}
+
+function closeGame() {
+  if (state.animation) cancelAnimationFrame(state.animation);
+  state.animation = null;
+  state.current = null;
+  const stage = $("#gameStage");
+  stage.hidden = true;
+  stage.innerHTML = "";
+  $("#hub").style.opacity = "1";
+  $("#hub").style.pointerEvents = "auto";
+}
+
+function initialiseCardPreviews() {
+  const canvases = document.querySelectorAll("[data-preview]");
+  const previews = [...canvases];
+
+  function resizePreview(canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+  }
+
+  previews.forEach(resizePreview);
+  window.addEventListener("resize", () => previews.forEach(resizePreview));
+
+  function draw(t) {
+    previews.forEach(canvas => {
+      const id = canvas.dataset.preview;
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width, h = rect.height;
+      if (!w || !h) return;
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(canvas.width/w, 0, 0, canvas.height/h, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      if (id === "spinner") {
+        const cx=w*.57,cy=h*.44,r=56;
+        ctx.save();ctx.translate(cx,cy);ctx.rotate(t*.00018);
+        for(let i=0;i<12;i++){
+          ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,r,i*Math.PI/6,(i+1)*Math.PI/6+.02);ctx.closePath();
+          ctx.fillStyle=`hsl(${225+i*12},72%,${48+i%3*8}%)`;ctx.fill();
+        }
+        ctx.restore();
+      } else if (id === "plink") {
+        for(let r=0;r<7;r++){
+          for(let c=0;c<10;c++){
+            const x=w*.18+c*(w*.075)+(r%2?w*.038:0), y=h*.23+r*17;
+            ctx.beginPath();ctx.arc(x,y,1.8,0,Math.PI*2);ctx.fillStyle="rgba(255,255,255,.82)";ctx.fill();
+          }
+        }
+      } else if (id === "blobby") {
+        for(let i=0;i<3;i++){
+          const cx=w*(.56+i*.12),cy=h*(.43+(i%2)*.09),r=34+i*4;
+          ctx.beginPath();
+          for(let p=0;p<=10;p++){
+            const a=p/10*Math.PI*2, wobble=1+Math.sin(a*3+t*.002+i)*.12;
+            const x=cx+Math.cos(a)*r*wobble,y=cy+Math.sin(a)*r*wobble;
+            if(p===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+          }
+          ctx.closePath();ctx.fillStyle=`hsl(${250+i*38+Math.sin(t*.001)*30},82%,62%)`;ctx.fill();
+        }
+      } else if (id === "bubbly") {
+        for(let i=0;i<16;i++){
+          const x=(i*83+t*.018*(i%3+1))%(w+40)-20,y=h*.72-(i*37+t*.04*(i%4+1))%(h*.9);
+          ctx.beginPath();ctx.arc(x,y,5+(i*7)%24,0,Math.PI*2);ctx.strokeStyle=`hsla(${220+i*9},85%,80%,.75)`;ctx.fillStyle=`hsla(${220+i*9},85%,70%,.08)`;ctx.fill();ctx.stroke();
+        }
+      } else if (id === "rippledrop") {
+        const cx=w*.48,cy=h*.5;
+        for(let i=0;i<4;i++){
+          ctx.beginPath();ctx.arc(cx,cy,18+i*25+((t*.04+i*18)%32),0,Math.PI*2);
+          ctx.strokeStyle=`hsla(${230+i*18},80%,75%,${.25-i*.04})`;ctx.lineWidth=2;ctx.stroke();
+        }
+      } else if (id === "drawsound") {
+        ctx.beginPath();ctx.moveTo(w*.18,h*.55);
+        for(let i=0;i<16;i++){
+          const x=w*.18+i*w*.038,y=h*.5+Math.sin(i*.9+t*.002)*h*.15;
+          ctx.lineTo(x,y);
+        }
+        ctx.strokeStyle="#9d78ff";ctx.lineWidth=3;ctx.shadowBlur=12;ctx.shadowColor="#9d78ff";ctx.stroke();ctx.shadowBlur=0;
+        ctx.fillStyle="#d6d1ff";[.28,.43,.61,.73].forEach((n,i)=>{ctx.beginPath();ctx.arc(w*n,h*(.38+(i%2)*.18),4,0,Math.PI*2);ctx.fill();});
+      } else if (id === "mirror") {
+        const cx=w*.5,cy=h*.5;
+        ctx.strokeStyle="rgba(196,205,255,.5)";
+        ctx.strokeRect(w*.34,h*.18,w*.32,h*.64);
+        ctx.beginPath();ctx.moveTo(w*.34,h*.18);ctx.lineTo(w*.24,h*.08);ctx.lineTo(w*.76,h*.08);ctx.lineTo(w*.66,h*.18);ctx.stroke();
+        ctx.strokeStyle="#ff83b4";
+        ctx.beginPath();ctx.moveTo(cx,h*.82);ctx.quadraticCurveTo(cx+w*.16,h*.5,cx,h*.18);ctx.stroke();
+      }
+
+      const name = games.find(game => game.id === id)?.name || "";
+      ctx.save();
+      ctx.globalCompositeOperation = "destination-in";
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.font = `500 ${name==="Mirror Drawing"?35:42}px Georgia, serif`;
+      ctx.fillText(name, 22, h-18);
+      ctx.restore();
+    });
+    if (!state.calm) requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+}
+
+$("#brandButton").addEventListener("click", closeGame);
+window.addEventListener("keydown", event => { if (event.key === "Escape" && state.current) closeGame(); });
+
+function createStageCanvas(content) {
+  const canvas = document.createElement("canvas");
+  canvas.className = "stage-canvas";
+  content.appendChild(canvas);
+  const fit = () => {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+  };
+  fit();
+  window.addEventListener("resize", fit);
+  return canvas;
+}
+
+function createDeck(content, html) {
+  const deck = document.createElement("div");
+  deck.className = "control-deck";
+  deck.innerHTML = html;
+  content.appendChild(deck);
+  return deck;
+}
+
+function audioTone(frequency = 440, duration = .12, type = "sine", volume = .12) {
+  if (!state.sound) return;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  audioTone.ctx ??= new AudioCtx();
+  const ctx = audioTone.ctx;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.value = frequency;
+  gain.gain.setValueAtTime(volume * state.volume, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + duration);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + duration);
+}
+
+$("#soundButton").addEventListener("click", () => {
+  state.sound = !state.sound;
+  $("#soundButton").setAttribute("aria-pressed", String(state.sound));
+  if (state.sound) audioTone(520, .1);
+});
+
+$("#calmButton").addEventListener("click", () => {
+  state.calm = !state.calm;
+  $("#calmButton").setAttribute("aria-pressed", String(state.calm));
+  document.body.classList.toggle("calm", state.calm);
+});
+
+const settings = $("#settingsDialog");
+$("#settingsButton").addEventListener("click", () => settings.showModal());
+$("#volumeControl").addEventListener("input", event => {
+  state.volume = Number(event.target.value) / 100;
+});
+$("#motionControl").addEventListener("change", event => {
+  state.calm = event.target.checked;
+  $("#calmButton").setAttribute("aria-pressed", String(state.calm));
+  document.body.classList.toggle("calm", state.calm);
+});
+
+function renderSpinner(content) {
+  const canvas = createStageCanvas(content);
+  const ctx = canvas.getContext("2d");
+  let round = load("spinner-round", { balance: 100, history: [] });
+  let angle = 0, spinning = false;
+  const deck = createDeck(content, `<div class="stat-pill"><div><small>BALANCE</small><strong id="spinnerBalance">${round.balance}</strong></div></div><input class="bet-input" id="spinnerBet" type="number" min="1" max="${round.balance}" value="10" aria-label="Bet amount"><button class="primary-button" id="spinButton">SPIN</button><button class="secondary-button" id="spinnerReset">New round</button>`);
+  const slices = [
+    { m: 0, c: "#5350d6", t:"LOSS" }, { m: 2, c:"#7d57b9", t:"2×" },
+    { m: 0.5, c:"#b64e83", t:"½×" }, { m: 3, c:"#e25b83", t:"3×" },
+    { m: 0, c:"#5a64c9", t:"LOSS" }, { m: 5, c:"#c06bf2", t:"5×" },
+    { m: 1, c:"#7678df", t:"1×" }, { m: 10, c:"#efb3d2", t:"10×" }
+  ];
+  function draw(t = 0) {
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const cx = w/2, cy = h/2 - 12;
+    const r = Math.min(w*.27, h*.38);
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(angle);
+    slices.forEach((slice, i) => {
+      const a = i*slices.length/Math.pow(slices.length,1)*2*Math.PI/slices.length;
+      ctx.beginPath(); ctx.moveTo(0,0);
+      ctx.arc(0,0,r,a,a+Math.PI*2/slices.length+.01);
+      ctx.closePath();
+      const grad = ctx.createRadialGradient(-r*.25,-r*.35,5,0,0,r);
+      grad.addColorStop(0, slice.c); grad.addColorStop(1, "#16142e");
+      ctx.fillStyle=grad; ctx.fill();
+      ctx.strokeStyle="rgba(255,255,255,.14)"; ctx.lineWidth=1; ctx.stroke();
+      ctx.save(); ctx.rotate(a+Math.PI/slices.length);
+      ctx.fillStyle="white"; ctx.font="800 12px system-ui"; ctx.textAlign="center";
+      ctx.fillText(slice.t,r*.72,5); ctx.restore();
+    });
+    ctx.restore();
+    ctx.beginPath(); ctx.moveTo(cx-r*.7, cy-r-18); ctx.lineTo(cx+r*.7,cy-r-18); ctx.lineTo(cx,cy-r+14); ctx.closePath();
+    ctx.fillStyle="#f6efff"; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx,cy,18,0,Math.PI*2); ctx.fillStyle="#080812"; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx,cy,7,0,Math.PI*2); ctx.fillStyle="#f7f2ff"; ctx.fill();
+  }
+  function animate() {
+    if (spinning) {
+      angle += 0.22;
+      draw();
+      state.animation = requestAnimationFrame(animate);
+    } else draw();
+  }
+  $("#spinButton").addEventListener("click", () => {
+    if (spinning) return;
+    const input = $("#spinnerBet");
+    const bet = Math.floor(Number(input.value));
+    if (!bet || bet < 1 || bet > round.balance) return;
+    round.balance -= bet;
+    spinning = true;
+    let speed = .35;
+    let turns = 18 + Math.random()*12;
+    const startAngle = angle;
+    const targetAngle = startAngle + turns*Math.PI*2 + Math.random()*Math.PI*2;
+    const start = performance.now();
+    const duration = 2600;
+    function spin(now) {
+      const p = Math.min(1,(now-start)/duration);
+      const eased = 1-Math.pow(1-p,4);
+      angle = startAngle+(targetAngle-startAngle)*eased;
+      draw();
+      if (p < 1) state.animation=requestAnimationFrame(spin);
+      else {
+        spinning=false;
+        const normalized=((Math.PI*2-(angle%(Math.PI*2)))%(Math.PI*2));
+        const index=Math.floor(normalized/(Math.PI*2)*slices.length)%slices.length;
+        const slice=slices[index];
+        const payout=Math.floor(bet*slice.m);
+        round.balance += payout;
+        round.history.unshift(`${slice.t} · ${bet} → ${payout}`);
+        round.history=round.history.slice(0,8);
+        save("spinner-round",round);
+        $("#spinnerBalance").textContent=round.balance;
+        input.max=round.balance;
+        if (payout>bet) audioTone(660,.22,"triangle",.18);
+        else audioTone(260,.18,"sine",.11);
+        draw();
+      }
+    }
+    state.animation=requestAnimationFrame(spin);
+  });
+  $("#spinnerReset").addEventListener("click", () => {
+    round={balance:100,history:[]}; save("spinner-round",round);
+    $("#spinnerBalance").textContent="100"; $("#spinnerBet").value="10"; $("#spinnerBet").max="100";
+  });
+  draw(); animate();
+}
+
+function renderPlink(content) {
+  const canvas=createStageCanvas(content), ctx=canvas.getContext("2d");
+  let round=load("plink-round",{balls:100,dropped:0,won:0});
+  let balls=[], pegs=[], falling=false;
+  const deck=createDeck(content,`<div class="stat-pill"><div><small>BALLS</small><strong id="plinkBalls">${round.balls}</strong></div></div><button class="secondary-button qty" data-q="1">1</button><button class="secondary-button qty" data-q="5">5</button><button class="secondary-button qty" data-q="10">10</button><button class="secondary-button qty" data-q="20">20</button><button class="primary-button" id="dropBalls">DROP</button><button class="secondary-button" id="plinkReset">New round</button>`);
+  let quantity=1;
+  deck.querySelectorAll(".qty").forEach(btn=>btn.addEventListener("click",()=>{quantity=Number(btn.dataset.q); deck.querySelectorAll(".qty").forEach(b=>b.style.opacity=".55"); btn.style.opacity="1"; audioTone(420,.06,"sine",.06);}));
+  deck.querySelector(".qty").style.opacity="1";
+  function build() {
+    const rect=canvas.getBoundingClientRect(), w=rect.width,h=rect.height;
+    pegs=[];
+    const rows=9, gap=Math.min(w*.06,h*.07);
+    for(let r=0;r<rows;r++){
+      const count=r%2?10:9;
+      for(let c=0;c<count;c++) pegs.push({x:w/2+(c-(count-1)/2)*gap,y:70+r*gap*.82,r:3.5});
+    }
+  }
+  function draw() {
+    const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height;
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    ctx.clearRect(0,0,w,h);
+    pegs.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle="#aaa0d4";ctx.shadowBlur=8;ctx.shadowColor="#7f72ff";ctx.fill();ctx.shadowBlur=0;});
+    balls.forEach(b=>{
+      ctx.beginPath();ctx.arc(b.x,b.y,5.5,0,Math.PI*2);ctx.fillStyle="#f7f7ff";ctx.shadowBlur=10;ctx.shadowColor="#8d82ff";ctx.fill();ctx.shadowBlur=0;
+    });
+    const slotW=w/11;
+    [10,5,2,1,1,0.5,1,1,2,5,10].forEach((m,i)=>{
+      ctx.fillStyle=i%2?"rgba(137,106,255,.16)":"rgba(255,100,152,.13)";
+      ctx.fillRect(i*slotW,h-46,slotW-3,38);
+      ctx.fillStyle="#ddd7ef";ctx.font="800 11px system-ui";ctx.textAlign="center";ctx.fillText(m+"×",i*slotW+slotW/2,h-21);
+    });
+  }
+  function step(){
+    const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height;
+    balls.forEach(b=>{
+      b.vy+=.025;b.x+=b.vx;b.y+=b.vy;
+      pegs.forEach(p=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy);if(d<9.5){const nx=dx/d||0,ny=dy/d||0;b.x=p.x+nx*10;b.y=p.y+ny*10;b.vx+=nx*.38+(Math.random-.5)*.12;b.vy*=-.42;if(Math.random>.4)audioTone(240+Math.random()*180,.025,"triangle",.025);}});
+      b.vx*=.995;
+      if(b.y>h-48){
+        const slot=Math.max(0,Math.min(10,Math.floor(b.x/(w/11))));
+        const mult=[10,5,2,1,1,.5,1,1,2,5,10][slot];
+        const payout=Math.max(1,Math.floor(mult));
+        round.balls+=payout-1; round.won+=payout-1;
+        b.done=true; audioTone(360+slot*30,.12,"sine",.07);
+      }
+    });
+    balls=balls.filter(b=>!b.done);
+    $("#plinkBalls").textContent=round.balls; save("plink-round",round);
+    draw();
+    if(balls.length||falling) state.animation=requestAnimationFrame(step);
+  }
+  $("#dropBalls").addEventListener("click",()=>{
+    const count=Math.min(quantity,round.balls);
+    if(!count||falling)return;
+    round.balls-=count; round.dropped+=count;
+    falling=true;
+    const rect=canvas.getBoundingClientRect();
+    for(let i=0;i<count;i++)setTimeout(()=>{balls.push({x:rect.width/2+(Math.random-.5)*14,y:25,vx:(Math.random-.5)*.2,vy:0,done:false}); if(i===count-1)setTimeout(()=>{falling=false},900);},i*130);
+    $("#plinkBalls").textContent=round.balls; save("plink-round",round); step();
+  });
+  $("#plinkReset").addEventListener("click",()=>{round={balls:100,dropped:0,won:0};save("plink-round",round);$("#plinkBalls").textContent="100";balls=[];});
+  build(); draw();
+  window.addEventListener("resize",build);
+}
+
+function renderBlobby(content) {
+  const canvas = createStageCanvas(content);
+  const ctx = canvas.getContext("2d");
+  const blobs = Array.from({length: 3}, (_, i) => ({
+    x: .38 + i * .12,
+    y: .5 + (i % 2 ? -.04 : .05),
+    r: 55 + Math.random() * 18,
+    hue: i * 72,
+    phase: Math.random() * 6.28,
+    popped: false,
+    age: 0
+  }));
+  const deck = createDeck(content, `<div class="stat-pill"><div><small>POPPED</small><strong id="blobbyCount">0</strong></div></div><button class="secondary-button" id="blobbyReset">Bring back three</button>`);
+  let pops = Number(load("blobby-pops", 0));
+  $("#blobbyCount").textContent = pops;
+
+  function blobPath(blob, cx, cy, r) {
+    ctx.beginPath();
+    for (let i = 0; i <= 12; i++) {
+      const a = i / 12 * Math.PI * 2;
+      const wobble = 1 + Math.sin(a * 3 + blob.phase) * .09 + Math.cos(a * 5 - blob.phase) * .045;
+      const x = cx + Math.cos(a) * r * wobble;
+      const y = cy + Math.sin(a) * r * wobble;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  function draw(t) {
+    const rect = canvas.getBoundingClientRect(), w = rect.width, h = rect.height;
+    ctx.setTransform(canvas.width/w, 0, 0, canvas.height/h, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    blobs.forEach((blob, i) => {
+      blob.phase += .012;
+      if (blob.popped) {
+        blob.age += 1;
+        if (blob.age > 35) {
+          blob.popped = false; blob.age = 0;
+          blob.x = .38 + i * .12 + (Math.random()-.5)*.08;
+          blob.y = .5 + (Math.random()-.5)*.18;
+        }
+      }
+      const cx = blob.x * w + Math.sin(t*.0007+blob.phase)*5;
+      const cy = blob.y * h + Math.cos(t*.0008+blob.phase)*5;
+      const scale = blob.popped ? Math.max(.05, 1 - blob.age/35) : 1 + Math.sin(t*.002+blob.phase)*.025;
+      const r = blob.r * scale;
+      const grad = ctx.createRadialGradient(cx-r*.35, cy-r*.4, 4, cx, cy, r);
+      blob.hue = (blob.hue + .35) % 360;
+      grad.addColorStop(0, `hsla(${blob.hue+35},100%,86%,.95)`);
+      grad.addColorStop(.55, `hsla(${blob.hue},86%,58%,.9)`);
+      grad.addColorStop(1, `hsla(${blob.hue+70},70%,38%,.72)`);
+      blobPath(blob,cx,cy,r);
+      ctx.fillStyle = grad;
+      ctx.shadowBlur = blob.popped ? 35 : 18;
+      ctx.shadowColor = `hsla(${blob.hue},90%,65%,.55)`;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    });
+    state.animation = requestAnimationFrame(draw);
+  }
+
+  function pop(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left, y = clientY - rect.top;
+    blobs.forEach(blob => {
+      if (blob.popped) return;
+      const cx = blob.x * rect.width, cy = blob.y * rect.height;
+      if (Math.hypot(x-cx, y-cy) < blob.r * 1.15) {
+        blob.popped = true; blob.age = 0;
+        pops++; save("blobby-pops", pops); $("#blobbyCount").textContent = pops;
+        audioTone(380 + blob.hue*2, .16, "triangle", .12);
+      }
+    });
+  }
+  canvas.addEventListener("pointerdown", event => pop(event.clientX, event.clientY));
+  $("#blobbyReset").addEventListener("click", () => {
+    blobs.forEach((blob,i) => { blob.popped=false; blob.age=0; blob.x=.38+i*.12; blob.y=.5; });
+  });
+  state.animation = requestAnimationFrame(draw);
+}
+
+function renderBubbly(content) {
+  const canvas = createStageCanvas(content), ctx = canvas.getContext("2d");
+  const bubbles = [];
+  let popped = 0;
+  const deck = createDeck(content, `<div class="stat-pill"><div><small>POPPED</small><strong id="bubbleCount">0</strong></div></div><button class="secondary-button" id="bubbleClear">Clear</button>`);
+  function addBubble(initial=false) {
+    bubbles.push({x:Math.random(),y:initial?Math.random():1.08,r:12+Math.random()*38,v:.08+Math.random()*.18,phase:Math.random()*6.28,hue:[205,262,330,355][Math.floor(Math.random()*4)]});
+  }
+  for(let i=0;i<24;i++) addBubble(true);
+  function draw(t) {
+    const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height;
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    ctx.clearRect(0,0,w,h);
+    bubbles.forEach((b,i)=>{
+      b.y -= b.v*.003*(t?1:1);
+      b.x += Math.sin(t*.0007+b.phase)*.00032;
+      if(b.y<-0.08) Object.assign(b,{x:Math.random(),y:1.08,r:12+Math.random()*38,v:.08+Math.random()*.18,phase:Math.random()*6.28,hue:[205,262,330,355][Math.floor(Math.random()*4)]});
+      const x=b.x*w+Math.sin(t*.0005+b.phase)*8,y=b.y*h;
+      const grad=ctx.createRadialGradient(x-b.r*.3,y-b.r*.35,b.r*.08,x,y,b.r);
+      grad.addColorStop(0,"rgba(255,255,255,.72)");
+      grad.addColorStop(.12,`hsla(${b.hue},90%,82%,.28)`);
+      grad.addColorStop(.72,`hsla(${b.hue},75%,58%,.12)`);
+      grad.addColorStop(1,`hsla(${b.hue},85%,75%,.62)`);
+      ctx.beginPath();ctx.arc(x,y,b.r,0,Math.PI*2);ctx.fillStyle=grad;ctx.fill();
+      ctx.strokeStyle=`hsla(${b.hue},90%,85%,.62)`;ctx.lineWidth=1;ctx.stroke();
+    });
+    state.animation=requestAnimationFrame(draw);
+  }
+  canvas.addEventListener("pointerdown",event=>{
+    const rect=canvas.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
+    for(let i=bubbles.length-1;i>=0;i--){
+      const b=bubbles[i],bx=b.x*rect.width,by=b.y*rect.height;
+      if(Math.hypot(x-bx,y-by)<b.r){
+        bubbles.splice(i,1);addBubble(false);bubbles[bubbles.length-1].y=1.08;
+        popped++;$("#bubbleCount").textContent=popped;
+        audioTone(300+b.r*5,.11,"sine",.09);break;
+      }
+    }
+  });
+  $("#bubbleClear").addEventListener("click",()=>{bubbles.splice(0,bubbles.length);for(let i=0;i<24;i++)addBubble(true);popped=0;$("#bubbleCount").textContent="0";});
+  state.animation=requestAnimationFrame(draw);
+}
+
+function renderRippledrop(content) {
+  const canvas=createStageCanvas(content),ctx=canvas.getContext("2d");
+  let score=0, streak=0, ring=null, last=0;
+  const deck=createDeck(content,`<div class="stat-pill"><div><small>SCORE</small><strong id="rippleScore">0</strong></div></div><div class="stat-pill"><div><small>STREAK</small><strong id="rippleStreak">0</strong></div></div><button class="primary-button" id="rippleStart">START</button>`);
+  function spawn(){ring={x:.5,y:.5,r:5,target:90,age:0};last=performance.now();}
+  spawn();
+  function draw(t){
+    const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height;
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    ctx.clearRect(0,0,w,h);
+    const cx=w*.5,cy=h*.48;
+    ctx.beginPath();ctx.arc(cx,cy,ring.target,0,Math.PI*2);ctx.strokeStyle="rgba(255,255,255,.24)";ctx.lineWidth=2;ctx.stroke();
+    ring.age++;
+    ring.r=Math.min(ring.target,4+ring.age*(state.calm?1.35:2.35));
+    ctx.beginPath();ctx.arc(cx,cy,ring.r,0,Math.PI*2);ctx.strokeStyle=`hsla(${225+ring.r*1.4},85%,75%,.95)`;ctx.lineWidth=5;ctx.shadowBlur=18;ctx.shadowColor="#8e75ff";ctx.stroke();ctx.shadowBlur=0;
+    if(ring.r>=ring.target) ring=ring.r>ring.target+20?null:ring;
+    if(!ring&&t-last>900){spawn();}
+    state.animation=requestAnimationFrame(draw);
+  }
+  canvas.addEventListener("pointerdown",()=>{
+    if(!ring)return;
+    const diff=Math.abs(ring.r-ring.target);
+    let gain=0;
+    if(diff<12){gain=100;streak++;}
+    else if(diff<25){gain=50;streak++;}
+    else {gain=10;streak=0;}
+    score+=gain;
+    $("#rippleScore").textContent=score;$("#rippleStreak").textContent=streak;
+    audioTone(diff<12?720:diff<25?560:320,.16,"triangle",.12);
+    ring=null;last=performance.now();
+  });
+  $("#rippleStart").addEventListener("click",()=>{spawn();last=performance.now();});
+  state.animation=requestAnimationFrame(draw);
+}
+
+function renderDrawsound(content) {
+  const canvas=createStageCanvas(content),ctx=canvas.getContext("2d");
+  let strokes=load("drawsound-strokes",[]);
+  let drawing=false,current=null;
+  const deck=createDeck(content,`<button class="primary-button" id="drawsoundMode">Clear</button><button class="secondary-button" id="drawsoundSave">Save</button>`);
+  function fitStrokes(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
+  function drawStroke(stroke){
+    if(!stroke.points.length)return;
+    ctx.beginPath();ctx.moveTo(stroke.points[0].x,stroke.points[0].y);
+    stroke.points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));
+    ctx.strokeStyle=stroke.colour;ctx.lineWidth=stroke.width;ctx.lineCap="round";ctx.lineJoin="round";ctx.shadowBlur=12;ctx.shadowColor=stroke.colour;ctx.stroke();ctx.shadowBlur=0;
+  }
+  function redraw(){
+    const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height;
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    ctx.clearRect(0,0,w,h);
+    strokes.forEach(drawStroke);
+  }
+  function point(event){
+    const rect=canvas.getBoundingClientRect();
+    return{x:event.clientX-rect.left,y:event.clientY-rect.top};
+  }
+  canvas.addEventListener("pointerdown",event=>{
+    drawing=true;canvas.setPointerCapture(event.pointerId);
+    const p=point(event);current={points:[p],colour:`hsl(${180+Math.random()*160},85%,72%)`,width:3+Math.random()*5};
+    strokes.push(current);
+  });
+  canvas.addEventListener("pointermove",event=>{
+    if(!drawing)return;
+    const p=point(event);current.points.push(p);redraw();
+    const rect=canvas.getBoundingClientRect();
+    if(Math.random()<.035)audioTone(220+(p.y/rect.height)*500,.06,"sine",.035);
+  });
+  canvas.addEventListener("pointerup",()=>{drawing=false;save("drawsound-strokes",strokes);current=null;});
+  $("#drawsoundMode").addEventListener("click",()=>{strokes=[];save("drawsound-strokes",strokes);redraw();});
+  $("#drawsoundSave").addEventListener("click",()=>{save("drawsound-strokes",strokes);audioTone(610,.13,"triangle",.08);});
+  redraw();
+}
+
+function renderMirror(content) {
+  const canvas=createStageCanvas(content),ctx=canvas.getContext("2d");
+  let lines=load("mirror-lines",[]);
+  let drawing=false,current=null;
+  const deck=createDeck(content,`<button class="primary-button" id="mirrorClear">Clear</button><button class="secondary-button" id="mirrorSave">Save</button>`);
+  function redraw(t=0){
+    const rect=canvas.getBoundingRect?canvas.getBoundingRect():canvas.getBoundingClientRect();
+    const w=rect.width,h=rect.height;
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    ctx.clearRect(0,0,w,h);
+    const cx=w*.5,cy=h*.5;
+    ctx.save();
+    ctx.globalAlpha=.32;
+    ctx.strokeStyle="#7c74c4";ctx.lineWidth=1;
+    for(let i=-6;i<=6;i++){ctx.beginPath();ctx.moveTo(cx+i*w*.08,0);ctx.lineTo(cx+i*w*.08,h);ctx.stroke();}
+    ctx.restore();
+    ctx.strokeStyle="rgba(220,232,255,.26)";
+    ctx.strokeRect(w*.16,h*.12,w*.68,h*.76);
+    ctx.strokeRect(w*.23,h*.19,w*.54,h*.62);
+    ctx.beginPath();ctx.moveTo(w*.16,h*.12);ctx.lineTo(w*.23,h*.19);ctx.moveTo(w*.84,h*.12);ctx.lineTo(w*.77,h*.19);ctx.moveTo(w*.16,h*.88);ctx.lineTo(w*.23,h*.81);ctx.moveTo(w*.84,h*.88);ctx.lineTo(w*.77,h*.81);ctx.stroke();
+    lines.forEach(line=>{
+      const points=line.points||[];
+      if(!points.length)return;
+      ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);
+      points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));
+      ctx.strokeStyle=line.colour;ctx.lineWidth=2.5;ctx.shadowBlur=10;ctx.shadowColor=line.colour;ctx.lineCap="round";ctx.stroke();ctx.shadowBlur=0;
+      ctx.save();ctx.translate(cx,cy);ctx.scale(-1,1);ctx.translate(-cx,-cy);
+      ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));ctx.strokeStyle=line.colour;ctx.globalAlpha=.58;ctx.stroke();ctx.restore();
+    });
+  }
+  function point(event){const rect=canvas.getBoundingClientRect();return{x:event.clientX-rect.left,y:event.clientY-rect.top};}
+  canvas.addEventListener("pointerdown",event=>{drawing=true;canvas.setPointerCapture(event.pointerId);current=[point(event)];current.colour=`hsl(${Math.random()*360},90%,72%)`;});
+  canvas.addEventListener("pointermove",event=>{if(drawing){current.push(point(event));redraw();}});
+  canvas.addEventListener("pointerup",()=>{
+    if(drawing&&current&&current.length>1){
+      lines.push({points:[...current],colour:current.colour});
+      save("mirror-lines",lines);
+    }
+    drawing=false;
+    redraw();
+  });
+  lines=lines.map(line=>line.points?{points:line.points,colour:line.colour}:line);
+  $("#mirrorClear").addEventListener("click",()=>{lines=[];save("mirror-lines",lines);redraw();});
+  $("#mirrorSave").addEventListener("click",()=>{save("mirror-lines",lines);audioTone(520,.15,"triangle",.09);});
+  state.animation=requestAnimationFrame(function loop(){redraw();state.animation=requestAnimationFrame(loop);});
+}

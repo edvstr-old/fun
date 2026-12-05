@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#05050a" />
+    <title>Dopamine</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><circle cx=%2232%22 cy=%2232%22 r=%2228%22 fill=%22%2305050a%22 stroke=%22%23bb98ff%22 stroke-width=%224%22/><circle cx=%2232%22 cy=%2232%22 r=%228%22 fill=%22%23f7f5ff%22/></svg>" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <canvas id="ambientCanvas" aria-hidden="true"></canvas>
+    <header class="topbar">
+      <button class="brand" id="brandButton" aria-label="Return to the game hub">
+        <span class="brand-mark"></span>
+        <span>DO P AMINE</span>
+      </button>
+      <div class="top-actions">
+        <button class="icon-button" id="soundButton" aria-label="Toggle sound" aria-pressed="false">
+          <span id="soundIcon">◖))</span>
+        </button>
+        <button class="icon-button" id="calmButton" aria-label="Toggle calm mode" aria-pressed="false">○</button>
+        <button class="icon-button" id="settingsButton" aria-label="Open settings">•••</button>
+      </div>
+    </header>
+
+    <main id="app" class="app">
+      <section id="hub" class="hub" aria-label="Game hub">
+        <div class="hub-heading">
+          <p class="eyebrow">SELECT A FEELING</p>
+          <h1>Pick a little world.</h1>
+        </div>
+        <div class="game-grid" id="gameGrid"></div>
+      </section>
+      <section id="gameStage" class="game-stage" hidden aria-live="polite"></section>
+    </main>
+
+    <dialog id="settingsDialog">
+      <form method="dialog">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">PREFERENCES</p>
+            <h2>Settings</h2>
+          </div>
+          <button class="icon-button" value="cancel" aria-label="Close settings">×</button>
+        </div>
+        <label class="setting-row">
+          <span>Master volume</span>
+          <input id="volumeControl" type="range" min="0" max="100" value="55" />
+        </label>
+        <label class="setting-row">
+          <span>Reduced motion</span>
+          <input id="motionControl" type="checkbox" />
+        </label>
+        <button class="primary-button wide" value="close">Done</button>
+      </form>
+    </dialog>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

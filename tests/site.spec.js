@@ -42,6 +42,7 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   await page.getByRole('button', { name: 'Close Drawsound' }).click();
 
   await page.getByRole('button', { name: 'Open Scratchy' }).click();
+  await expect(page.locator('.scratch-message')).toHaveCount(0);
   const scratchCanvas = page.locator('.scratch-foil');
   const scratchBox = await scratchCanvas.boundingBox();
   await page.mouse.move(scratchBox.x + 80, scratchBox.y + 80);

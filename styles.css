@@ -246,22 +246,6 @@ button { color: inherit; }
 }
 
 .scratch-rainbow { z-index: 0; }
-.scratch-message {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  color: #fff;
-  text-align: center;
-  text-shadow: 0 2px 14px rgba(35,12,75,.5);
-  pointer-events: none;
-}
-.scratch-message span { font-size: clamp(9px, 1.5vw, 13px); font-weight: 800; letter-spacing: .3em; }
-.scratch-message strong { font-family: Georgia, serif; font-size: clamp(30px, 7vw, 66px); letter-spacing: -.06em; }
 .scratch-foil { z-index: 2; cursor: crosshair; touch-action: none; }
 .scratch-status {
   position: absolute;

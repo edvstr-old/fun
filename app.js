@@ -309,6 +309,49 @@ function scratchSound() {
   noise.stop(ctx.currentTime + .05);
 }
 
+function lotteryScratchSound(intensity = 1) {
+  if (!state.sound) return;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  audioTone.ctx ??= new AudioCtx();
+  const ctx = audioTone.ctx;
+  if (ctx.state === "suspended") ctx.resume();
+  lotteryScratchSound.buffer ??= (() => {
+    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .1), ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = Math.random() * 1.4 - .7 + (Math.random() < .025 ? (Math.random() - .5) * 1.5 : 0);
+    }
+    return buffer;
+  })();
+
+  const now = ctx.currentTime;
+  const noise = ctx.createBufferSource();
+  const scrape = ctx.createBiquadFilter();
+  const scrapeGain = ctx.createGain();
+  noise.buffer = lotteryScratchSound.buffer;
+  scrape.type = "bandpass";
+  scrape.frequency.value = 850 + Math.random() * 950;
+  scrape.Q.value = .45;
+  scrapeGain.gain.setValueAtTime(.065 * state.volume * intensity, now);
+  scrapeGain.gain.exponentialRampToValueAtTime(.001, now + .085);
+  noise.connect(scrape).connect(scrapeGain).connect(ctx.destination);
+  noise.start(now);
+  noise.stop(now + .09);
+
+  const crackle = ctx.createBufferSource();
+  const crackleFilter = ctx.createBiquadFilter();
+  const crackleGain = ctx.createGain();
+  crackle.buffer = lotteryScratchSound.buffer;
+  crackleFilter.type = "highpass";
+  crackleFilter.frequency.value = 2400;
+  crackleGain.gain.setValueAtTime(.012 * state.volume * intensity, now);
+  crackleGain.gain.exponentialRampToValueAtTime(.001, now + .035);
+  crackle.connect(crackleFilter).connect(crackleGain).connect(ctx.destination);
+  crackle.start(now);
+  crackle.stop(now + .04);
+}
+
 $("#soundButton").addEventListener("click", () => {
   state.sound = !state.sound;
   $("#soundButton").setAttribute("aria-pressed", String(state.sound));
@@ -400,7 +443,7 @@ function renderSpinner(content) {
       const tickIndex = Math.floor(((((angle % (Math.PI*2))+Math.PI*2)% (Math.PI*2))/step));
       if (tickIndex !== lastTickIndex) {
         lastTickIndex = tickIndex;
-        if (p < .82) audioTone(170 + tickIndex*16, .035, "triangle", .045);
+        if (p < 1) scratchSound();
       }
       if (p < 1) state.animation=requestAnimationFrame(spin);
       else {
@@ -757,7 +800,7 @@ function renderMirror(content) {
 function renderScratchy(content) {
   const board = document.createElement("div");
   board.className = "scratch-board";
-  board.innerHTML = `<canvas class="scratch-rainbow" aria-hidden="true"></canvas><canvas class="scratch-foil" role="img" aria-label="Scratch the foil to reveal the rainbow"></canvas><div class="scratch-message" aria-hidden="true"><span>YOUR LITTLE</span><strong>RAINBOW</strong><span>BRIGHTEN YOUR DAY</span></div>`;
+  board.innerHTML = `<canvas class="scratch-rainbow" aria-hidden="true"></canvas><canvas class="scratch-foil" role="img" aria-label="Scratch the foil to reveal the rainbow"></canvas>`;
   content.appendChild(board);
   const foil = $(".scratch-foil", board);
   const ctx = foil.getContext("2d");
@@ -906,13 +949,15 @@ function renderScratchy(content) {
   foil.addEventListener("pointermove", event => {
     if (!activeStroke || revealed) return;
     const p = point(event);
-    activeStroke.points.push(p);
+    const previous = activeStroke.points.at(-1);
     const rect = foil.getBoundingClientRect();
+    const distance = Math.hypot((p.x - previous.x) * rect.width, (p.y - previous.y) * rect.height);
+    activeStroke.points.push(p);
     paintStroke({ points: [activeStroke.points.at(-2), p] }, rect.width, rect.height);
     moveCount++;
     const now = performance.now();
-    if (now - lastSound > 45) {
-      scratchSound();
+    if (distance > 2 && now - lastSound > 32) {
+      lotteryScratchSound(Math.min(1, .45 + distance / 24));
       lastSound = now;
     }
     if (moveCount % 8 === 0) finish();

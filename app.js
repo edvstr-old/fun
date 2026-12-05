@@ -515,9 +515,29 @@ function renderPlink(content) {
   function step(){
     const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height;
     balls.forEach(b=>{
-      b.vy+=.025;b.x+=b.vx;b.y+=b.vy;
-      pegs.forEach(p=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy),minDistance=p.r+5.5;if(d<minDistance){const nx=dx/d||0,ny=dy/d||0;b.x=p.x+nx*minDistance;b.y=p.y+ny*minDistance;b.vx+=nx*.38+(Math.random()-.5)*.12;b.vy*=-.42;if(Math.random()>.4)audioTone(240+Math.random()*180,.025,"triangle",.025);}});
-      b.vx*=.995;
+      const substeps=Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)/3));
+      for(let substep=0;substep<substeps;substep++){
+        b.vy+=.14/substeps;
+        b.x+=b.vx/substeps;
+        b.y+=b.vy/substeps;
+        pegs.forEach(p=>{
+          const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy),minDistance=p.r+5.5;
+          if(d<minDistance){
+            const nx=dx/d||0,ny=dy/d||-1;
+            b.x=p.x+nx*minDistance;b.y=p.y+ny*minDistance;
+            const normalVelocity=b.vx*nx+b.vy*ny;
+            if(normalVelocity<0){
+              b.vx-=1.72*normalVelocity*nx;
+              b.vy-=1.72*normalVelocity*ny;
+              b.vx+=(Math.random()-.5)*.7;
+              if(Math.random()>.4)audioTone(240+Math.random()*180,.025,"triangle",.025);
+            }
+          }
+        });
+        if(b.x<6){b.x=6;b.vx=Math.abs(b.vx)*.65;}
+        else if(b.x>w-6){b.x=w-6;b.vx=-Math.abs(b.vx)*.65;}
+      }
+      b.vx*=.998;
       if(b.y>h-48){
         const slot=Math.max(0,Math.min(10,Math.floor(b.x/(w/11))));
         const mult=[10,5,2,1,1,.5,1,1,2,5,10][slot];
@@ -542,7 +562,7 @@ function renderPlink(content) {
         balls.push({
           x:rect.width/2+(Math.random()-.5)*14,
           y:25,
-          vx:(Math.random()-.5)*.2,
+          vx:(Math.random()-.5)*1.6,
           vy:0,
           done:false
         });

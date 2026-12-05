@@ -83,9 +83,31 @@ test('all game cards open and return without runtime errors', async ({ page }) =
     return (maxX - minX) / width;
   });
   expect(pegSpan).toBeGreaterThan(.7);
-  await page.getByRole('button', { name: '20', exact: true }).click();
+  await page.getByRole('button', { name: '1', exact: true }).click();
   await page.getByRole('button', { name: 'DROP', exact: true }).click();
-  await page.waitForTimeout(3500);
+  const horizontalTravel = [];
+  for (let sample = 0; sample < 12; sample++) {
+    await page.waitForTimeout(75);
+    const centroid = await plinkCanvas.evaluate(canvas => {
+      const { width, height } = canvas;
+      const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+      let totalX = 0, count = 0;
+      for (let y = Math.floor(height * .05); y < height * .8; y++) {
+        for (let x = 0; x < width; x++) {
+          const pixel = (y * width + x) * 4;
+          if (pixels[pixel] > 240 && pixels[pixel + 1] > 240 && pixels[pixel + 2] > 245) {
+            totalX += x;
+            count++;
+          }
+        }
+      }
+      return count ? totalX / count : null;
+    });
+    if (centroid !== null) horizontalTravel.push(centroid);
+  }
+  expect(horizontalTravel.length).toBeGreaterThan(2);
+  const plinkWidth = await plinkCanvas.evaluate(canvas => canvas.width);
+  expect(Math.max(...horizontalTravel) - Math.min(...horizontalTravel)).toBeGreaterThan(plinkWidth * .005);
   await expect(page.locator('#plinkBalls')).toBeVisible();
   await page.getByRole('button', { name: 'Close Plink Plonk' }).click();
 
@@ -158,6 +180,16 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   await expect(page.locator('.scratch-message')).toHaveCount(0);
   const scratchCanvas = page.locator('.scratch-foil');
   const scratchBox = await scratchCanvas.boundingBox();
+  const scratchBoardCenter = await page.locator('.scratch-board').evaluate(board => {
+    const boardRect = board.getBoundingClientRect();
+    const contentRect = board.parentElement.getBoundingClientRect();
+    return {
+      x: boardRect.left + boardRect.width / 2 - (contentRect.left + contentRect.width / 2),
+      y: boardRect.top + boardRect.height / 2 - (contentRect.top + contentRect.height / 2)
+    };
+  });
+  expect(Math.abs(scratchBoardCenter.x)).toBeLessThan(1);
+  expect(Math.abs(scratchBoardCenter.y)).toBeLessThan(1);
   await page.mouse.move(scratchBox.x + 18, scratchBox.y + 18);
   await page.mouse.down();
   for (let row = 0; row < 16; row++) {

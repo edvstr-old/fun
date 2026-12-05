@@ -12,7 +12,7 @@ const games = [
 ];
 
 const state = {
-  sound: false,
+  sound: load("dopamine-sound", true),
   calm: false,
   volume: 0.55,
   current: null,
@@ -253,6 +253,7 @@ function audioTone(frequency = 440, duration = .12, type = "sine", volume = .12)
   if (!AudioCtx) return;
   audioTone.ctx ??= new AudioCtx();
   const ctx = audioTone.ctx;
+  if (ctx.state === "suspended") ctx.resume();
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = type;
@@ -267,8 +268,10 @@ function audioTone(frequency = 440, duration = .12, type = "sine", volume = .12)
 $("#soundButton").addEventListener("click", () => {
   state.sound = !state.sound;
   $("#soundButton").setAttribute("aria-pressed", String(state.sound));
+  save("dopamine-sound", state.sound);
   if (state.sound) audioTone(520, .1);
 });
+$("#soundButton").setAttribute("aria-pressed", String(state.sound));
 
 $("#calmButton").addEventListener("click", () => {
   state.calm = !state.calm;
@@ -299,6 +302,7 @@ function renderSpinner(content) {
     { m: 0, c:"#5a64c9", t:"LOSS" }, { m: 5, c:"#c06bf2", t:"5×" },
     { m: 1, c:"#7678df", t:"1×" }, { m: 10, c:"#efb3d2", t:"10×" }
   ];
+  const step = Math.PI * 2 / slices.length;
   function draw(t = 0) {
     const rect = canvas.getBoundingClientRect();
     const w = rect.width, h = rect.height;
@@ -308,30 +312,27 @@ function renderSpinner(content) {
     const r = Math.min(w*.27, h*.38);
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(angle);
     slices.forEach((slice, i) => {
-      const a = i*slices.length/Math.pow(slices.length,1)*2*Math.PI/slices.length;
+      const a = i * step;
       ctx.beginPath(); ctx.moveTo(0,0);
-      ctx.arc(0,0,r,a,a+Math.PI*2/slices.length+.01);
+      ctx.arc(0,0,r,a,a+step+.01);
       ctx.closePath();
       const grad = ctx.createRadialGradient(-r*.25,-r*.35,5,0,0,r);
       grad.addColorStop(0, slice.c); grad.addColorStop(1, "#16142e");
       ctx.fillStyle=grad; ctx.fill();
       ctx.strokeStyle="rgba(255,255,255,.14)"; ctx.lineWidth=1; ctx.stroke();
-      ctx.save(); ctx.rotate(a+Math.PI/slices.length);
+      ctx.save(); ctx.rotate(a+step/2);
       ctx.fillStyle="white"; ctx.font="800 12px system-ui"; ctx.textAlign="center";
       ctx.fillText(slice.t,r*.72,5); ctx.restore();
     });
     ctx.restore();
-    ctx.beginPath(); ctx.moveTo(cx-r*.7, cy-r-18); ctx.lineTo(cx+r*.7,cy-r-18); ctx.lineTo(cx,cy-r+14); ctx.closePath();
+    ctx.beginPath();
+    ctx.moveTo(cx-12, cy-r-18);
+    ctx.lineTo(cx+12, cy-r-18);
+    ctx.lineTo(cx, cy-r+12);
+    ctx.closePath();
     ctx.fillStyle="#f6efff"; ctx.fill();
     ctx.beginPath(); ctx.arc(cx,cy,18,0,Math.PI*2); ctx.fillStyle="#080812"; ctx.fill();
     ctx.beginPath(); ctx.arc(cx,cy,7,0,Math.PI*2); ctx.fillStyle="#f7f2ff"; ctx.fill();
-  }
-  function animate() {
-    if (spinning) {
-      angle += 0.22;
-      draw();
-      state.animation = requestAnimationFrame(animate);
-    } else draw();
   }
   $("#spinButton").addEventListener("click", () => {
     if (spinning) return;
@@ -340,22 +341,30 @@ function renderSpinner(content) {
     if (!bet || bet < 1 || bet > round.balance) return;
     round.balance -= bet;
     spinning = true;
-    let speed = .35;
     let turns = 18 + Math.random()*12;
     const startAngle = angle;
     const targetAngle = startAngle + turns*Math.PI*2 + Math.random()*Math.PI*2;
     const start = performance.now();
     const duration = 2600;
+    let lastTickIndex = null;
+    audioTone(180, .08, "triangle", .08);
     function spin(now) {
       const p = Math.min(1,(now-start)/duration);
       const eased = 1-Math.pow(1-p,4);
       angle = startAngle+(targetAngle-startAngle)*eased;
       draw();
+      const tickIndex = Math.floor(((((angle % (Math.PI*2))+Math.PI*2)% (Math.PI*2))/step));
+      if (tickIndex !== lastTickIndex) {
+        lastTickIndex = tickIndex;
+        if (p < .82) audioTone(170 + tickIndex*16, .035, "triangle", .045);
+      }
       if (p < 1) state.animation=requestAnimationFrame(spin);
       else {
         spinning=false;
-        const normalized=((Math.PI*2-(angle%(Math.PI*2)))%(Math.PI*2));
-        const index=Math.floor(normalized/(Math.PI*2)*slices.length)%slices.length;
+        // The pointer is fixed at the top (-PI/2). Convert that pointer
+        // angle into the wheel's rotated coordinate system.
+        const pointerAngle = ((-Math.PI/2-angle)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+        const index=Math.floor(pointerAngle/step)%slices.length;
         const slice=slices[index];
         const payout=Math.floor(bet*slice.m);
         round.balance += payout;
@@ -375,7 +384,7 @@ function renderSpinner(content) {
     round={balance:100,history:[]}; save("spinner-round",round);
     $("#spinnerBalance").textContent="100"; $("#spinnerBet").value="10"; $("#spinnerBet").max="100";
   });
-  draw(); animate();
+  draw();
 }
 
 function renderPlink(content) {
@@ -414,7 +423,7 @@ function renderPlink(content) {
     const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height;
     balls.forEach(b=>{
       b.vy+=.025;b.x+=b.vx;b.y+=b.vy;
-      pegs.forEach(p=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy);if(d<9.5){const nx=dx/d||0,ny=dy/d||0;b.x=p.x+nx*10;b.y=p.y+ny*10;b.vx+=nx*.38+(Math.random-.5)*.12;b.vy*=-.42;if(Math.random>.4)audioTone(240+Math.random()*180,.025,"triangle",.025);}});
+      pegs.forEach(p=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy);if(d<9.5){const nx=dx/d||0,ny=dy/d||0;b.x=p.x+nx*10;b.y=p.y+ny*10;b.vx+=nx*.38+(Math.random()-.5)*.12;b.vy*=-.42;if(Math.random()>.4)audioTone(240+Math.random()*180,.025,"triangle",.025);}});
       b.vx*=.995;
       if(b.y>h-48){
         const slot=Math.max(0,Math.min(10,Math.floor(b.x/(w/11))));
@@ -435,7 +444,18 @@ function renderPlink(content) {
     round.balls-=count; round.dropped+=count;
     falling=true;
     const rect=canvas.getBoundingClientRect();
-    for(let i=0;i<count;i++)setTimeout(()=>{balls.push({x:rect.width/2+(Math.random-.5)*14,y:25,vx:(Math.random-.5)*.2,vy:0,done:false}); if(i===count-1)setTimeout(()=>{falling=false},900);},i*130);
+    for(let i=0;i<count;i++){
+      setTimeout(()=>{
+        balls.push({
+          x:rect.width/2+(Math.random()-.5)*14,
+          y:25,
+          vx:(Math.random()-.5)*.2,
+          vy:0,
+          done:false
+        });
+      },i*130);
+    }
+    setTimeout(()=>{falling=false},Math.max(900,count*130+900));
     $("#plinkBalls").textContent=round.balls; save("plink-round",round); step();
   });
   $("#plinkReset").addEventListener("click",()=>{round={balls:100,dropped:0,won:0};save("plink-round",round);$("#plinkBalls").textContent="100";balls=[];});

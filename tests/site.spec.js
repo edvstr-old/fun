@@ -20,11 +20,14 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   await page.getByRole('button', { name: 'SPIN', exact: true }).click();
   await page.waitForTimeout(2800);
   await expect(page.locator('#spinnerBalance')).toBeVisible();
+  const balance = await page.locator('#spinnerBalance').textContent();
+  expect(Number(balance)).toBeGreaterThanOrEqual(0);
   await page.getByRole('button', { name: 'Close Spinner' }).click();
 
   await page.getByRole('button', { name: 'Open Plink Plonk' }).click();
+  await page.getByRole('button', { name: '20', exact: true }).click();
   await page.getByRole('button', { name: 'DROP', exact: true }).click();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(3500);
   await expect(page.locator('#plinkBalls')).toBeVisible();
   await page.getByRole('button', { name: 'Close Plink Plonk' }).click();
 

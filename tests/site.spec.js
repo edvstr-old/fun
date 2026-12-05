@@ -1,20 +1,61 @@
 const { test, expect } = require('@playwright/test');
 
 test('all game cards open and return without runtime errors', async ({ page }) => {
+  test.setTimeout(60_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     if (message.type() === 'error') errors.push(message.text());
   });
 
+  await page.addInitScript(() => {
+    const AudioContextClass = window.AudioContext;
+    if (!AudioContextClass) return;
+    window.__bufferSourceStarts = 0;
+    const createBufferSource = AudioContextClass.prototype.createBufferSource;
+    AudioContextClass.prototype.createBufferSource = function (...args) {
+      const source = createBufferSource.apply(this, args);
+      const start = source.start.bind(source);
+      source.start = (...startArgs) => {
+        window.__bufferSourceStarts++;
+        return start(...startArgs);
+      };
+      return source;
+    };
+  });
+
   await page.goto('/');
   await expect(page.locator('.game-card')).toHaveCount(8);
+  const firstCardWidth = await page.locator('.game-card').nth(0).evaluate(card => card.getBoundingClientRect().width);
+  const secondCardWidth = await page.locator('.game-card').nth(1).evaluate(card => card.getBoundingClientRect().width);
+  expect(firstCardWidth).toBeCloseTo(secondCardWidth, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileCardWidths = await page.locator('.game-card').evaluateAll(cards => cards.slice(0, 2).map(card => card.getBoundingClientRect().width));
+  expect(mobileCardWidths[0]).toBeCloseTo(mobileCardWidths[1], 0);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   for (const name of ['Spinner', 'Plink Plonk', 'Blobby', 'Bubbly', 'Rippledrop', 'Drawsound', 'Mirror Drawing', 'Scratchy']) {
     await page.getByRole('button', { name: `Open ${name}` }).click();
     await expect(page.locator('.stage-header h2')).toHaveText(name);
     await page.getByRole('button', { name: `Close ${name}` }).click();
   }
+
+  await page.getByRole('button', { name: 'Open Rippledrop' }).click();
+  await page.waitForTimeout(600);
+  const rippleCanvas = page.locator('.stage-canvas');
+  const rippleBox = await rippleCanvas.boundingBox();
+  await page.mouse.click(rippleBox.x + rippleBox.width / 2, rippleBox.y + rippleBox.height * .48);
+  await page.waitForTimeout(80);
+  const ripplePixels = await rippleCanvas.evaluate(canvas => {
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let visible = 0;
+    for (let alpha = 3; alpha < data.length; alpha += 4) {
+      if (data[alpha]) visible++;
+    }
+    return visible;
+  });
+  expect(ripplePixels).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Close Rippledrop' }).click();
 
   await page.getByRole('button', { name: 'Open Spinner' }).click();
   await page.getByRole('button', { name: 'SPIN', exact: true }).click();
@@ -25,6 +66,23 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   await page.getByRole('button', { name: 'Close Spinner' }).click();
 
   await page.getByRole('button', { name: 'Open Plink Plonk' }).click();
+  await page.waitForTimeout(600);
+  const plinkCanvas = page.locator('.stage-canvas');
+  const pegSpan = await plinkCanvas.evaluate(canvas => {
+    const { width, height } = canvas;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    let minX = width, maxX = 0;
+    for (let y = 0; y < height - 100; y++) {
+      for (let x = 0; x < width; x++) {
+        if (pixels[(y * width + x) * 4 + 3] > 0) {
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+        }
+      }
+    }
+    return (maxX - minX) / width;
+  });
+  expect(pegSpan).toBeGreaterThan(.7);
   await page.getByRole('button', { name: '20', exact: true }).click();
   await page.getByRole('button', { name: 'DROP', exact: true }).click();
   await page.waitForTimeout(3500);
@@ -32,16 +90,71 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   await page.getByRole('button', { name: 'Close Plink Plonk' }).click();
 
   await page.getByRole('button', { name: 'Open Drawsound' }).click();
+  await page.waitForTimeout(600);
   const canvas = page.locator('.stage-canvas');
   const box = await canvas.boundingBox();
-  await page.mouse.move(box.x + 100, box.y + 100);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 300, box.y + 180, { steps: 12 });
-  await page.mouse.up();
+  const directions = [[100, 120, 300, 120], [300, 160, 100, 160], [340, 100, 340, 270], [380, 270, 380, 100]];
+  for (const [startX, startY, endX, endY] of directions) {
+    await page.mouse.move(box.x + startX, box.y + startY);
+    await page.mouse.down();
+    await page.mouse.move(box.x + endX, box.y + endY, { steps: 12 });
+    await page.mouse.up();
+  }
+  const drawnDirections = await canvas.evaluate((element, paths) => {
+    const rect = element.getBoundingClientRect();
+    const ctx = element.getContext('2d');
+    return paths.map(([x1, y1, x2, y2]) => {
+      for (let step = 2; step < 20; step++) {
+        const progress = step / 20;
+        const x = Math.round((x1 + (x2 - x1) * progress) * element.width / rect.width);
+        const y = Math.round((y1 + (y2 - y1) * progress) * element.height / rect.height);
+        for (let offset = -5; offset <= 5; offset++) {
+          if (ctx.getImageData(x + offset, y + offset, 1, 1).data[3] > 0) return true;
+        }
+      }
+      return false;
+    });
+  }, directions);
+  expect(drawnDirections).toEqual([true, true, true, true]);
   await page.getByRole('button', { name: 'Clear' }).click();
   await page.getByRole('button', { name: 'Close Drawsound' }).click();
 
+  await page.getByRole('button', { name: 'Open Mirror Drawing' }).click();
+  await page.waitForTimeout(600);
+  const mirrorCanvas = page.locator('.stage-canvas');
+  const mirrorBox = await mirrorCanvas.boundingBox();
+  const mirrorCenter = mirrorBox.x + mirrorBox.width / 2;
+  await page.mouse.move(mirrorCenter - 80, mirrorBox.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(mirrorCenter - 80, mirrorBox.y + 180, { steps: 8 });
+  await page.mouse.up();
+  const mirroredAlphas = await mirrorCanvas.evaluate(canvas => {
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext('2d');
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const x = Math.round((rect.width / 2 - 80) * scaleX);
+    const mirroredX = Math.round((rect.width / 2 + 80) * scaleX);
+    const y = Math.round(140 * canvas.height / rect.height);
+    function alphaAround(sampleX) {
+      let total = 0;
+      for (let dy = -6; dy <= 6; dy++) {
+        for (let dx = -6; dx <= 6; dx++) {
+          total += ctx.getImageData(sampleX + dx, y + dy, 1, 1).data[3];
+        }
+      }
+      return total;
+    }
+    return [alphaAround(x), alphaAround(mirroredX)];
+  });
+  expect(mirroredAlphas[0]).toBeGreaterThan(0);
+  expect(mirroredAlphas[1]).toBeGreaterThan(0);
+  expect(Math.abs(mirroredAlphas[1] - mirroredAlphas[0])).toBeLessThan(Math.max(...mirroredAlphas) * .05);
+  await page.getByRole('button', { name: 'Close Mirror Drawing' }).click();
+
   await page.getByRole('button', { name: 'Open Scratchy' }).click();
+  await page.waitForTimeout(600);
+  const soundStartsBeforeScratching = await page.evaluate(() => window.__bufferSourceStarts);
   await expect(page.locator('.scratch-message')).toHaveCount(0);
   const scratchCanvas = page.locator('.scratch-foil');
   const scratchBox = await scratchCanvas.boundingBox();
@@ -53,6 +166,23 @@ test('all game cards open and return without runtime errors', async ({ page }) =
     await page.mouse.move(x, y, { steps: 10 });
   }
   await page.mouse.up();
+  const soundStartsAfterScratching = await page.evaluate(() => window.__bufferSourceStarts);
+  expect(soundStartsAfterScratching).toBeGreaterThan(soundStartsBeforeScratching);
+  const clearedTrackAlpha = await scratchCanvas.evaluate(canvas => {
+    const rect = canvas.getBoundingClientRect();
+    return canvas.getContext('2d').getImageData(
+      Math.round(130 * canvas.width / rect.width),
+      Math.round(105 * canvas.height / rect.height),
+      1, 1
+    ).data[3];
+  });
+  expect(clearedTrackAlpha).toBeLessThan(32);
+  await page.mouse.move(scratchBox.x + 130, scratchBox.y + 105);
+  await page.mouse.down();
+  await page.mouse.move(scratchBox.x + 170, scratchBox.y + 105, { steps: 10 });
+  await page.mouse.up();
+  const soundStartsAfterRescratching = await page.evaluate(() => window.__bufferSourceStarts);
+  expect(soundStartsAfterRescratching).toBe(soundStartsAfterScratching);
   const scratchedAlpha = await scratchCanvas.evaluate(canvas => {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;

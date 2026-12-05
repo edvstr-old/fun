@@ -140,7 +140,7 @@ button { color: inherit; }
   transition: transform .25s cubic-bezier(.2,.8,.2,1), border-color .25s;
 }
 
-.game-card:nth-child(1), .game-card:nth-child(5) { grid-column: span 2; }
+.game-card:nth-child(5) { grid-column: span 2; }
 .game-card:nth-child(7) { grid-column: span 2; }
 
 .game-card:hover {
@@ -336,7 +336,7 @@ body.calm *, body.calm *::before, body.calm *::after { animation-duration: 1.8s 
   .game-grid { grid-template-columns: repeat(2, 1fr); }
   .hub { padding-inline: 18px; }
   .topbar { padding-inline: 18px; }
-  .game-card:nth-child(1), .game-card:nth-child(5), .game-card:nth-child(7) { grid-column: span 1; }
+  .game-card:nth-child(5), .game-card:nth-child(7) { grid-column: span 1; }
 }
 
 @media (max-width: 560px) {

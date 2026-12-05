@@ -388,10 +388,12 @@ function renderSpinner(content) {
   let angle = 0, spinning = false;
   const deck = createDeck(content, `<div class="stat-pill"><div><small>BALANCE</small><strong id="spinnerBalance">${round.balance}</strong></div></div><input class="bet-input" id="spinnerBet" type="number" min="1" max="${round.balance}" value="10" aria-label="Bet amount"><button class="primary-button" id="spinButton">SPIN</button><button class="secondary-button" id="spinnerReset">New round</button>`);
   const slices = [
-    { m: 0, c: "#5350d6", t:"LOSS" }, { m: 2, c:"#7d57b9", t:"2×" },
-    { m: 0.5, c:"#b64e83", t:"½×" }, { m: 3, c:"#e25b83", t:"3×" },
-    { m: 0, c:"#5a64c9", t:"LOSS" }, { m: 5, c:"#c06bf2", t:"5×" },
-    { m: 1, c:"#7678df", t:"1×" }, { m: 10, c:"#efb3d2", t:"10×" }
+    { m: 0, c: "#5350d6", t:"LOSS" }, { m: 1, c:"#7678df", t:"1×" },
+    { m: 2, c:"#7d57b9", t:"2×" }, { m: 0, c:"#5a64c9", t:"LOSS" },
+    { m: 1, c:"#9b65c9", t:"1×" }, { m: 1, c:"#ac5bb3", t:"1×" },
+    { m: 3, c:"#e25b83", t:"3×" }, { m: 1, c:"#8a69d1", t:"1×" },
+    { m: 0, c:"#6158bf", t:"LOSS" }, { m: 2, c:"#7d57b9", t:"2×" },
+    { m: 1, c:"#7678df", t:"1×" }, { m: 0, c:"#5350d6", t:"LOSS" }
   ];
   const step = Math.PI * 2 / slices.length;
   function draw(t = 0) {
@@ -489,10 +491,10 @@ function renderPlink(content) {
   function build() {
     const rect=canvas.getBoundingClientRect(), w=rect.width,h=rect.height;
     pegs=[];
-    const rows=9, gap=Math.min(w*.06,h*.07);
+    const rows=9, gapX=w/11, gapY=(h-170)/(rows-1);
     for(let r=0;r<rows;r++){
       const count=r%2?10:9;
-      for(let c=0;c<count;c++) pegs.push({x:w/2+(c-(count-1)/2)*gap,y:70+r*gap*.82,r:3.5});
+      for(let c=0;c<count;c++) pegs.push({x:w/2+(c-(count-1)/2)*gapX,y:55+r*gapY,r:5});
     }
   }
   function draw() {
@@ -514,7 +516,7 @@ function renderPlink(content) {
     const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height;
     balls.forEach(b=>{
       b.vy+=.025;b.x+=b.vx;b.y+=b.vy;
-      pegs.forEach(p=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy);if(d<9.5){const nx=dx/d||0,ny=dy/d||0;b.x=p.x+nx*10;b.y=p.y+ny*10;b.vx+=nx*.38+(Math.random()-.5)*.12;b.vy*=-.42;if(Math.random()>.4)audioTone(240+Math.random()*180,.025,"triangle",.025);}});
+      pegs.forEach(p=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy),minDistance=p.r+5.5;if(d<minDistance){const nx=dx/d||0,ny=dy/d||0;b.x=p.x+nx*minDistance;b.y=p.y+ny*minDistance;b.vx+=nx*.38+(Math.random()-.5)*.12;b.vy*=-.42;if(Math.random()>.4)audioTone(240+Math.random()*180,.025,"triangle",.025);}});
       b.vx*=.995;
       if(b.y>h-48){
         const slot=Math.max(0,Math.min(10,Math.floor(b.x/(w/11))));
@@ -689,11 +691,13 @@ function renderRippledrop(content) {
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
     ctx.clearRect(0,0,w,h);
     const cx=w*.5,cy=h*.48;
-    ctx.beginPath();ctx.arc(cx,cy,ring.target,0,Math.PI*2);ctx.strokeStyle="rgba(255,255,255,.24)";ctx.lineWidth=2;ctx.stroke();
-    ring.age++;
-    ring.r=Math.min(ring.target,4+ring.age*(state.calm?1.35:2.35));
-    ctx.beginPath();ctx.arc(cx,cy,ring.r,0,Math.PI*2);ctx.strokeStyle=`hsla(${225+ring.r*1.4},85%,75%,.95)`;ctx.lineWidth=5;ctx.shadowBlur=18;ctx.shadowColor="#8e75ff";ctx.stroke();ctx.shadowBlur=0;
-    if(ring.r>=ring.target) ring=ring.r>ring.target+20?null:ring;
+    ctx.beginPath();ctx.arc(cx,cy,ring?.target??90,0,Math.PI*2);ctx.strokeStyle="rgba(255,255,255,.24)";ctx.lineWidth=2;ctx.stroke();
+    if(ring){
+      ring.age++;
+      ring.r=4+ring.age*(state.calm?1.35:2.35);
+      ctx.beginPath();ctx.arc(cx,cy,ring.r,0,Math.PI*2);ctx.strokeStyle=`hsla(${225+ring.r*1.4},85%,75%,.95)`;ctx.lineWidth=5;ctx.shadowBlur=18;ctx.shadowColor="#8e75ff";ctx.stroke();ctx.shadowBlur=0;
+      if(ring.r>ring.target+20) ring=null;
+    }
     if(!ring&&t-last>900){spawn();}
     state.animation=requestAnimationFrame(draw);
   }
@@ -716,7 +720,7 @@ function renderRippledrop(content) {
 function renderDrawsound(content) {
   const canvas=createStageCanvas(content),ctx=canvas.getContext("2d");
   let strokes=load("drawsound-strokes",[]);
-  let drawing=false,current=null;
+  let drawing=false,current=null,lastToneAt=0;
   const deck=createDeck(content,`<button class="primary-button" id="drawsoundMode">Clear</button><button class="secondary-button" id="drawsoundSave">Save</button>`);
   function fitStrokes(){
     ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -737,16 +741,22 @@ function renderDrawsound(content) {
     const rect=canvas.getBoundingClientRect();
     return{x:event.clientX-rect.left,y:event.clientY-rect.top};
   }
+  function toneAt(p){
+    const rect=canvas.getBoundingClientRect();
+    return 180+(p.x/rect.width)*360+(1-p.y/rect.height)*360;
+  }
   canvas.addEventListener("pointerdown",event=>{
     drawing=true;canvas.setPointerCapture(event.pointerId);
     const p=point(event);current={points:[p],colour:`hsl(${180+Math.random()*160},85%,72%)`,width:3+Math.random()*5};
     strokes.push(current);
+    audioTone(toneAt(p),.06,"sine",.035);
+    lastToneAt=performance.now();
   });
   canvas.addEventListener("pointermove",event=>{
     if(!drawing)return;
     const p=point(event);current.points.push(p);redraw();
-    const rect=canvas.getBoundingClientRect();
-    if(Math.random()<.035)audioTone(220+(p.y/rect.height)*500,.06,"sine",.035);
+    const now=performance.now();
+    if(now-lastToneAt>=45){audioTone(toneAt(p),.06,"sine",.035);lastToneAt=now;}
   });
   canvas.addEventListener("pointerup",()=>{drawing=false;save("drawsound-strokes",strokes);current=null;});
   $("#drawsoundMode").addEventListener("click",()=>{strokes=[];save("drawsound-strokes",strokes);redraw();});
@@ -781,7 +791,7 @@ function renderMirror(content) {
       points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));
       ctx.strokeStyle=line.colour;ctx.lineWidth=2.5;ctx.shadowBlur=10;ctx.shadowColor=line.colour;ctx.lineCap="round";ctx.stroke();ctx.shadowBlur=0;
       ctx.save();ctx.translate(cx,cy);ctx.scale(-1,1);ctx.translate(-cx,-cy);
-      ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));ctx.strokeStyle=line.colour;ctx.globalAlpha=.58;ctx.stroke();ctx.restore();
+      ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));ctx.strokeStyle=line.colour;ctx.globalAlpha=1;ctx.lineWidth=2.5;ctx.lineCap="round";ctx.shadowBlur=10;ctx.shadowColor=line.colour;ctx.stroke();ctx.restore();
     });
   }
   function point(event){const rect=canvas.getBoundingClientRect();return{x:event.clientX-rect.left,y:event.clientY-rect.top};}
@@ -944,7 +954,6 @@ function renderScratchy(content) {
     foil.setPointerCapture(event.pointerId);
     activeStroke = { points: [point(event)] };
     strokes.push(activeStroke);
-    scratchAudio = startLotteryScratch();
     lastSound = performance.now();
     const rect = foil.getBoundingClientRect();
     paintStroke(activeStroke, rect.width, rect.height);
@@ -955,11 +964,14 @@ function renderScratchy(content) {
     const previous = activeStroke.points.at(-1);
     const rect = foil.getBoundingClientRect();
     const distance = Math.hypot((p.x - previous.x) * rect.width, (p.y - previous.y) * rect.height);
+    const pixelX = Math.max(0, Math.min(foil.width - 1, Math.round(p.x * foil.width)));
+    const pixelY = Math.max(0, Math.min(foil.height - 1, Math.round(p.y * foil.height)));
+    const overFoil = ctx.getImageData(pixelX, pixelY, 1, 1).data[3] > 16;
     activeStroke.points.push(p);
     paintStroke({ points: [activeStroke.points.at(-2), p] }, rect.width, rect.height);
     moveCount++;
     const now = performance.now();
-    if (distance > .1) {
+    if (distance > .1 && overFoil) {
       if (!scratchAudio && state.sound) scratchAudio = startLotteryScratch();
       const elapsed = Math.max(12, now - lastSound);
       const speed = distance / elapsed;
@@ -970,6 +982,10 @@ function renderScratchy(content) {
         scratchSilenceTimer = null;
       }, Math.min(500, Math.max(220, elapsed * 2.5)));
       lastSound = now;
+    } else if (!overFoil) {
+      clearTimeout(scratchSilenceTimer);
+      scratchSilenceTimer = null;
+      updateLotteryScratch(scratchAudio, 0);
     }
     if (moveCount % 8 === 0) finish();
   });

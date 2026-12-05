@@ -331,10 +331,11 @@ function startLotteryScratch() {
   if (ctx.state === "suspended") ctx.resume();
   const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 8), ctx.sampleRate);
   const samples = buffer.getChannelData(0);
-  let brown = 0;
+  let lowNoise = 0;
   for (let i = 0; i < samples.length; i++) {
-    brown = (brown + .025 * (Math.random() * 2 - 1)) / 1.025;
-    samples[i] = brown * 8 + (Math.random() * 2 - 1) * .4;
+    const white = Math.random() * 2 - 1;
+    lowNoise = lowNoise * .94 + white * .06;
+    samples[i] = lowNoise * .7 + white * .12;
   }
 
   const noise = ctx.createBufferSource();
@@ -344,9 +345,9 @@ function startLotteryScratch() {
   noise.buffer = buffer;
   noise.loop = true;
   highpass.type = "highpass";
-  highpass.frequency.value = 240;
+  highpass.frequency.value = 320;
   lowpass.type = "lowpass";
-  lowpass.frequency.value = 3200;
+  lowpass.frequency.value = 2100;
   gain.gain.setValueAtTime(.0001, ctx.currentTime);
   noise.connect(highpass).connect(lowpass).connect(gain).connect(ctx.destination);
   noise.start();
@@ -356,9 +357,9 @@ function startLotteryScratch() {
 function updateLotteryScratch(scrape, intensity) {
   if (!scrape) return;
   const now = audioTone.ctx.currentTime;
-  const volume = intensity > 0 && state.sound ? .075 * state.volume * intensity : .0001;
+  const volume = intensity > 0 && state.sound ? .035 * state.volume * Math.min(1, intensity) : .0001;
   scrape.gain.gain.setTargetAtTime(volume, now, intensity > 0 ? .012 : .06);
-  scrape.lowpass.frequency.setTargetAtTime(2500 + intensity * 1500, now, .018);
+  scrape.lowpass.frequency.setTargetAtTime(1500 + Math.min(1, intensity) * 700, now, .025);
 }
 
 function stopLotteryScratch(scrape) {

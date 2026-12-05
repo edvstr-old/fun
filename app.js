@@ -91,15 +91,15 @@ function makeCard(game) {
   const card = document.createElement("button");
   card.className = "game-card";
   card.setAttribute("aria-label", `Open ${game.name}`);
-  card.innerHTML = `<div class="card-art"><canvas class="card-preview" data-preview="${game.id}"></canvas></div><h2 class="card-title">${game.name}</h2>`;
-  card.addEventListener("click", () => openGame(game.id));
+  card.innerHTML = `<div class="card-art"><canvas class="card-preview" data-preview="${game.id}"></canvas></div>`;
+  card.addEventListener("click", () => openGame(game.id, card));
   return card;
 }
 
 $("#gameGrid").replaceChildren(...games.map(makeCard));
 initialiseCardPreviews();
 
-function openGame(id) {
+function openGame(id, card) {
   const game = games.find(item => item.id === id);
   if (!game) return;
   state.current = id;
@@ -107,6 +107,21 @@ function openGame(id) {
   $("#hub").style.pointerEvents = "none";
   const stage = $("#gameStage");
   stage.hidden = false;
+  stage.classList.remove("stage-opening");
+  void stage.offsetWidth;
+  if (card) {
+    const cardRect = card.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    const cardCenterX = cardRect.left + cardRect.width / 2;
+    const cardCenterY = cardRect.top + cardRect.height / 2;
+    const stageCenterX = stageRect.left + stageRect.width / 2;
+    const stageCenterY = stageRect.top + stageRect.height / 2;
+    stage.style.setProperty("--zoom-x", `${cardCenterX - stageCenterX}px`);
+    stage.style.setProperty("--zoom-y", `${cardCenterY - stageCenterY}px`);
+    stage.style.setProperty("--zoom-scale-x", String(Math.max(.08, cardRect.width / stageRect.width)));
+    stage.style.setProperty("--zoom-scale-y", String(Math.max(.08, cardRect.height / stageRect.height)));
+  }
+  stage.classList.add("stage-opening");
   stage.innerHTML = `<div class="stage-header"><h2>${game.name}</h2><button class="icon-button" id="closeGame" aria-label="Close ${game.name}">×</button></div><div class="stage-content" id="stageContent"></div>`;
   $("#closeGame").addEventListener("click", closeGame);
   const content = $("#stageContent");
@@ -223,15 +238,6 @@ function initialiseCardPreviews() {
         ctx.restore();
       }
 
-      const name = games.find(game => game.id === id)?.name || "";
-      ctx.save();
-      ctx.globalCompositeOperation = "destination-in";
-      ctx.fillStyle = "#fff";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "bottom";
-      ctx.font = `500 ${name==="Mirror Drawing"?35:42}px Georgia, serif`;
-      ctx.fillText(name, 22, h-18);
-      ctx.restore();
     });
     if (!state.calm) requestAnimationFrame(draw);
   }

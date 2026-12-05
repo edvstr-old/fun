@@ -40,7 +40,7 @@ function resizeAmbient() {
   ambientCanvas.style.height = innerHeight + "px";
   ambientCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (!ambientMarks.length) {
-    ambientMarks = Array.from({ length: Math.min(88, Math.floor(innerWidth * innerHeight / 13000)) }, () => newMark(true));
+    ambientMarks = Array.from({ length: 3 * Math.min(88, Math.floor(innerWidth * innerHeight / 13000)) }, () => newMark(true));
   }
 }
 

@@ -344,7 +344,7 @@ function updateLotteryScratch(scrape, intensity) {
   if (!scrape) return;
   const now = audioTone.ctx.currentTime;
   const volume = intensity > 0 && state.sound ? .075 * state.volume * intensity : .0001;
-  scrape.gain.gain.setTargetAtTime(volume, now, .012);
+  scrape.gain.gain.setTargetAtTime(volume, now, intensity > 0 ? .012 : .06);
   scrape.lowpass.frequency.setTargetAtTime(2500 + intensity * 1500, now, .018);
 }
 
@@ -821,6 +821,7 @@ function renderScratchy(content) {
   let strokes = [];
   let activeStroke = null;
   let scratchAudio = null;
+  let scratchSilenceTimer = null;
   let revealed = false;
   let moveCount = 0;
   let lastSound = 0;
@@ -944,6 +945,7 @@ function renderScratchy(content) {
     activeStroke = { points: [point(event)] };
     strokes.push(activeStroke);
     scratchAudio = startLotteryScratch();
+    lastSound = performance.now();
     const rect = foil.getBoundingClientRect();
     paintStroke(activeStroke, rect.width, rect.height);
   });
@@ -962,18 +964,25 @@ function renderScratchy(content) {
       const elapsed = Math.max(12, now - lastSound);
       const speed = distance / elapsed;
       updateLotteryScratch(scratchAudio, Math.min(1.4, .35 + speed));
+      clearTimeout(scratchSilenceTimer);
+      scratchSilenceTimer = setTimeout(() => {
+        updateLotteryScratch(scratchAudio, 0);
+        scratchSilenceTimer = null;
+      }, Math.min(500, Math.max(220, elapsed * 2.5)));
       lastSound = now;
     }
     if (moveCount % 8 === 0) finish();
   });
   foil.addEventListener("pointerup", () => {
     activeStroke = null;
+    clearTimeout(scratchSilenceTimer);
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
     finish();
   });
   foil.addEventListener("pointercancel", () => {
     activeStroke = null;
+    clearTimeout(scratchSilenceTimer);
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
     finish();
@@ -993,6 +1002,7 @@ function renderScratchy(content) {
   resize();
   state.cleanup = () => {
     observer.disconnect();
+    clearTimeout(scratchSilenceTimer);
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
   };

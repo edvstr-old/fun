@@ -8,7 +8,8 @@ const games = [
   { id: "bubbly", name: "Bubbly", subtitle: "Float and pop" },
   { id: "rippledrop", name: "Rippledrop", subtitle: "Catch the perfect pulse" },
   { id: "drawsound", name: "Drawsound", subtitle: "Draw a soundscape" },
-  { id: "mirror", name: "Mirror Drawing", subtitle: "Reflect a colourful drawing" }
+  { id: "mirror", name: "Mirror Drawing", subtitle: "Reflect a colourful drawing" },
+  { id: "scratchy", name: "Scratchy", subtitle: "Scratch to find the rainbow" }
 ];
 
 const state = {
@@ -16,7 +17,8 @@ const state = {
   calm: false,
   volume: 0.55,
   current: null,
-  animation: null
+  animation: null,
+  cleanup: null
 };
 
 function load(key, fallback) {
@@ -115,11 +117,14 @@ function openGame(id) {
   if (id === "rippledrop") renderRippledrop(content);
   if (id === "drawsound") renderDrawsound(content);
   if (id === "mirror") renderMirror(content);
+  if (id === "scratchy") renderScratchy(content);
 }
 
 function closeGame() {
   if (state.animation) cancelAnimationFrame(state.animation);
   state.animation = null;
+  if (state.cleanup) state.cleanup();
+  state.cleanup = null;
   state.current = null;
   const stage = $("#gameStage");
   stage.hidden = true;
@@ -204,6 +209,18 @@ function initialiseCardPreviews() {
         ctx.beginPath();ctx.moveTo(w*.34,h*.18);ctx.lineTo(w*.24,h*.08);ctx.lineTo(w*.76,h*.08);ctx.lineTo(w*.66,h*.18);ctx.stroke();
         ctx.strokeStyle="#ff83b4";
         ctx.beginPath();ctx.moveTo(cx,h*.82);ctx.quadraticCurveTo(cx+w*.16,h*.5,cx,h*.18);ctx.stroke();
+      } else if (id === "scratchy") {
+        const rainbow=ctx.createLinearGradient(w*.35,h*.15,w*.78,h*.88);
+        ["#ff5a78","#ffad55","#ffe66d","#61e6a1","#55cfff","#8b72ff","#ec73e8"].forEach((colour,index)=>rainbow.addColorStop(index/6,colour));
+        ctx.save();
+        ctx.translate(w*.61,h*.43);
+        ctx.rotate(-.16);
+        ctx.fillStyle=rainbow;
+        ctx.fillRect(-75,-46,150,92);
+        ctx.strokeStyle="rgba(255,255,255,.7)";
+        ctx.lineWidth=2;
+        ctx.strokeRect(-75,-46,150,92);
+        ctx.restore();
       }
 
       const name = games.find(game => game.id === id)?.name || "";
@@ -263,6 +280,33 @@ function audioTone(frequency = 440, duration = .12, type = "sine", volume = .12)
   osc.connect(gain).connect(ctx.destination);
   osc.start();
   osc.stop(ctx.currentTime + duration);
+}
+
+function scratchSound() {
+  if (!state.sound) return;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  audioTone.ctx ??= new AudioCtx();
+  const ctx = audioTone.ctx;
+  if (ctx.state === "suspended") ctx.resume();
+  scratchSound.buffer ??= (() => {
+    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .08), ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    return buffer;
+  })();
+  const noise = ctx.createBufferSource();
+  const filter = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+  noise.buffer = scratchSound.buffer;
+  filter.type = "bandpass";
+  filter.frequency.value = 1500 + Math.random() * 1100;
+  filter.Q.value = .7;
+  gain.gain.setValueAtTime(.035 * state.volume, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .045);
+  noise.connect(filter).connect(gain).connect(ctx.destination);
+  noise.start();
+  noise.stop(ctx.currentTime + .05);
 }
 
 $("#soundButton").addEventListener("click", () => {
@@ -708,4 +752,191 @@ function renderMirror(content) {
   $("#mirrorClear").addEventListener("click",()=>{lines=[];save("mirror-lines",lines);redraw();});
   $("#mirrorSave").addEventListener("click",()=>{save("mirror-lines",lines);audioTone(520,.15,"triangle",.09);});
   state.animation=requestAnimationFrame(function loop(){redraw();state.animation=requestAnimationFrame(loop);});
+}
+
+function renderScratchy(content) {
+  const board = document.createElement("div");
+  board.className = "scratch-board";
+  board.innerHTML = `<canvas class="scratch-rainbow" aria-hidden="true"></canvas><canvas class="scratch-foil" role="img" aria-label="Scratch the foil to reveal the rainbow"></canvas><div class="scratch-message" aria-hidden="true"><span>YOUR LITTLE</span><strong>RAINBOW</strong><span>BRIGHTEN YOUR DAY</span></div>`;
+  content.appendChild(board);
+  const foil = $(".scratch-foil", board);
+  const ctx = foil.getContext("2d");
+  const rainbow = $(".scratch-rainbow", board);
+  const rainbowCtx = rainbow.getContext("2d");
+  const status = document.createElement("p");
+  status.className = "scratch-status";
+  status.id = "scratchStatus";
+  status.setAttribute("aria-live", "polite");
+  status.textContent = "Scratch to reveal the rainbow.";
+  content.appendChild(status);
+  createDeck(content, `<button class="primary-button" id="scratchReveal">Reveal all</button><button class="secondary-button" id="scratchReset">New card</button>`);
+
+  let strokes = [];
+  let activeStroke = null;
+  let revealed = false;
+  let moveCount = 0;
+  let lastSound = 0;
+
+  function resize() {
+    const rect = board.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    [foil, rainbow].forEach(canvas => {
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+    });
+    foil.style.width = rainbow.style.width = `${rect.width}px`;
+    foil.style.height = rainbow.style.height = `${rect.height}px`;
+    drawRainbow(rect.width, rect.height, dpr);
+    drawFoil(rect.width, rect.height, dpr);
+  }
+
+  function drawRainbow(w, h, dpr) {
+    rainbowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const gradient = rainbowCtx.createLinearGradient(0, 0, w, h);
+    ["#ff5470", "#ff9f43", "#ffe66d", "#55d98b", "#35c8e8", "#6876ff", "#bd63e8", "#ff6bb5"]
+      .forEach((colour, index, colours) => gradient.addColorStop(index / (colours.length - 1), colour));
+    rainbowCtx.fillStyle = gradient;
+    rainbowCtx.fillRect(0, 0, w, h);
+    rainbowCtx.globalAlpha = .2;
+    for (let i = 0; i < 7; i++) {
+      rainbowCtx.beginPath();
+      rainbowCtx.arc(w * (.12 + i * .13), h * (.35 + (i % 2) * .34), h * .38, 0, Math.PI * 2);
+      rainbowCtx.strokeStyle = "#fff";
+      rainbowCtx.lineWidth = 2;
+      rainbowCtx.stroke();
+    }
+    rainbowCtx.globalAlpha = 1;
+  }
+
+  function drawFoil(w, h, dpr) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    const gradient = ctx.createLinearGradient(0, 0, w, h);
+    [["#c6c7d0", 0], ["#f1f1f4", .24], ["#999ba8", .48], ["#e6e7eb", .72], ["#b2b4bf", 1]]
+      .forEach(([colour, stop]) => gradient.addColorStop(stop, colour));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalAlpha = .16;
+    for (let y = 5; y < h; y += 7) {
+      ctx.fillStyle = y % 2 ? "#fff" : "#555766";
+      ctx.fillRect(0, y, w, 1);
+    }
+    ctx.globalAlpha = .7;
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+    ctx.fillStyle = "rgba(35,36,49,.68)";
+    ctx.font = `800 ${Math.max(14, w * .035)}px system-ui`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SCRATCH HERE", w / 2, h / 2);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "destination-out";
+    strokes.forEach(stroke => paintStroke(stroke, w, h));
+    if (revealed) ctx.clearRect(0, 0, w, h);
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  function brushSize(w) {
+    return Math.max(22, w * .065);
+  }
+
+  function paintStroke(stroke, w, h) {
+    if (!stroke.points.length) return;
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.lineWidth = brushSize(w);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.moveTo(stroke.points[0].x * w, stroke.points[0].y * h);
+    if (stroke.points.length === 1) {
+      ctx.lineTo(stroke.points[0].x * w + .01, stroke.points[0].y * h);
+    } else {
+      stroke.points.slice(1).forEach(point => ctx.lineTo(point.x * w, point.y * h));
+    }
+    ctx.stroke();
+  }
+
+  function point(event) {
+    const rect = foil.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+  }
+
+  function measureCoverage() {
+    const { width, height } = foil;
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    const columns = 32, rows = 24;
+    let cleared = 0;
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const index = (Math.floor((row + .5) * height / rows) * width + Math.floor((column + .5) * width / columns)) * 4 + 3;
+        if (pixels[index] < 32) cleared++;
+      }
+    }
+    return cleared / (columns * rows);
+  }
+
+  function finish(reveal = false) {
+    if (revealed) return;
+    if (reveal) {
+      revealed = true;
+      ctx.clearRect(0, 0, foil.width, foil.height);
+    }
+    const coverage = revealed ? 1 : measureCoverage();
+    if (coverage >= .58) {
+      revealed = true;
+      ctx.clearRect(0, 0, foil.width, foil.height);
+      status.textContent = "Rainbow revealed!";
+      audioTone(660, .16, "triangle", .12);
+      setTimeout(() => audioTone(880, .22, "sine", .1), 110);
+    } else {
+      status.textContent = `Keep scratching — ${Math.round(coverage * 100)}% revealed.`;
+    }
+  }
+
+  foil.addEventListener("pointerdown", event => {
+    if (revealed) return;
+    foil.setPointerCapture(event.pointerId);
+    activeStroke = { points: [point(event)] };
+    strokes.push(activeStroke);
+    const rect = foil.getBoundingClientRect();
+    paintStroke(activeStroke, rect.width, rect.height);
+  });
+  foil.addEventListener("pointermove", event => {
+    if (!activeStroke || revealed) return;
+    const p = point(event);
+    activeStroke.points.push(p);
+    const rect = foil.getBoundingClientRect();
+    paintStroke({ points: [activeStroke.points.at(-2), p] }, rect.width, rect.height);
+    moveCount++;
+    const now = performance.now();
+    if (now - lastSound > 45) {
+      scratchSound();
+      lastSound = now;
+    }
+    if (moveCount % 8 === 0) finish();
+  });
+  foil.addEventListener("pointerup", () => {
+    activeStroke = null;
+    finish();
+  });
+  foil.addEventListener("pointercancel", () => {
+    activeStroke = null;
+    finish();
+  });
+  $("#scratchReveal").addEventListener("click", () => finish(true));
+  $("#scratchReset").addEventListener("click", () => {
+    strokes = [];
+    activeStroke = null;
+    revealed = false;
+    moveCount = 0;
+    status.textContent = "Scratch to reveal the rainbow.";
+    resize();
+  });
+
+  const observer = new ResizeObserver(resize);
+  observer.observe(board);
+  resize();
+  state.cleanup = () => observer.disconnect();
 }

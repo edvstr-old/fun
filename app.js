@@ -333,7 +333,7 @@ function startLotteryScratch() {
   highpass.type = "highpass";
   highpass.frequency.value = 240;
   lowpass.type = "lowpass";
-  lowpass.frequency.value = 1300;
+  lowpass.frequency.value = 3200;
   gain.gain.setValueAtTime(.0001, ctx.currentTime);
   noise.connect(highpass).connect(lowpass).connect(gain).connect(ctx.destination);
   noise.start();
@@ -345,7 +345,7 @@ function updateLotteryScratch(scrape, intensity) {
   const now = audioTone.ctx.currentTime;
   const volume = intensity > 0 && state.sound ? .075 * state.volume * intensity : .0001;
   scrape.gain.gain.setTargetAtTime(volume, now, .012);
-  scrape.lowpass.frequency.setTargetAtTime(500 + intensity * 500, now, .018);
+  scrape.lowpass.frequency.setTargetAtTime(2500 + intensity * 1500, now, .018);
 }
 
 function stopLotteryScratch(scrape) {
@@ -931,17 +931,12 @@ function renderScratchy(content) {
     if (reveal) {
       revealed = true;
       ctx.clearRect(0, 0, foil.width, foil.height);
-    }
-    const coverage = revealed ? 1 : measureCoverage();
-    if (coverage >= .58) {
-      revealed = true;
-      ctx.clearRect(0, 0, foil.width, foil.height);
       status.textContent = "Rainbow revealed!";
       audioTone(660, .16, "triangle", .12);
       setTimeout(() => audioTone(880, .22, "sine", .1), 110);
-    } else {
-      status.textContent = `Keep scratching — ${Math.round(coverage * 100)}% revealed.`;
+      return;
     }
+    status.textContent = `${Math.round(measureCoverage() * 100)}% scratched. Reveal all when you're ready.`;
   }
 
   foil.addEventListener("pointerdown", event => {

@@ -45,9 +45,13 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   await expect(page.locator('.scratch-message')).toHaveCount(0);
   const scratchCanvas = page.locator('.scratch-foil');
   const scratchBox = await scratchCanvas.boundingBox();
-  await page.mouse.move(scratchBox.x + 80, scratchBox.y + 80);
+  await page.mouse.move(scratchBox.x + 18, scratchBox.y + 18);
   await page.mouse.down();
-  await page.mouse.move(scratchBox.x + 180, scratchBox.y + 130, { steps: 8 });
+  for (let row = 0; row < 16; row++) {
+    const x = scratchBox.x + (row % 2 === 0 ? scratchBox.width - 18 : 18);
+    const y = scratchBox.y + 18 + row * (scratchBox.height - 36) / 15;
+    await page.mouse.move(x, y, { steps: 10 });
+  }
   await page.mouse.up();
   const scratchedAlpha = await scratchCanvas.evaluate(canvas => {
     const rect = canvas.getBoundingClientRect();
@@ -56,7 +60,11 @@ test('all game cards open and return without runtime errors', async ({ page }) =
     return canvas.getContext('2d').getImageData(Math.round(130 * scaleX), Math.round(105 * scaleY), 1, 1).data[3];
   });
   expect(scratchedAlpha).toBeLessThan(32);
-  await expect(page.locator('#scratchStatus')).toContainText('revealed');
+  const scratchStatus = page.locator('#scratchStatus');
+  await expect(scratchStatus).toContainText('scratched');
+  const scratchedPercent = await scratchStatus.evaluate(status => Number.parseInt(status.textContent, 10));
+  expect(scratchedPercent).toBeGreaterThan(58);
+  await expect(scratchStatus).not.toHaveText('Rainbow revealed!');
   await page.getByRole('button', { name: 'Reveal all' }).click();
   await expect(page.locator('#scratchStatus')).toHaveText('Rainbow revealed!');
   await page.getByRole('button', { name: 'New card' }).click();

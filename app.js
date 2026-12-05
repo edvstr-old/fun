@@ -821,7 +821,6 @@ function renderScratchy(content) {
   let strokes = [];
   let activeStroke = null;
   let scratchAudio = null;
-  let scratchSilenceTimer = null;
   let revealed = false;
   let moveCount = 0;
   let lastSound = 0;
@@ -958,27 +957,23 @@ function renderScratchy(content) {
     paintStroke({ points: [activeStroke.points.at(-2), p] }, rect.width, rect.height);
     moveCount++;
     const now = performance.now();
-    if (distance > 2) {
+    if (distance > .1) {
       if (!scratchAudio && state.sound) scratchAudio = startLotteryScratch();
       const elapsed = Math.max(12, now - lastSound);
       const speed = distance / elapsed;
       updateLotteryScratch(scratchAudio, Math.min(1.4, .35 + speed));
-      clearTimeout(scratchSilenceTimer);
-      scratchSilenceTimer = setTimeout(() => updateLotteryScratch(scratchAudio, 0), 85);
       lastSound = now;
     }
     if (moveCount % 8 === 0) finish();
   });
   foil.addEventListener("pointerup", () => {
     activeStroke = null;
-    clearTimeout(scratchSilenceTimer);
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
     finish();
   });
   foil.addEventListener("pointercancel", () => {
     activeStroke = null;
-    clearTimeout(scratchSilenceTimer);
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
     finish();
@@ -998,7 +993,6 @@ function renderScratchy(content) {
   resize();
   state.cleanup = () => {
     observer.disconnect();
-    clearTimeout(scratchSilenceTimer);
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
   };

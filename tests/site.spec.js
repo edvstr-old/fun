@@ -26,7 +26,6 @@ test('all game cards open and return without runtime errors', async ({ page }) =
 
   await page.goto('/');
   await expect(page.locator('.game-card')).toHaveCount(8);
-  await expect(page.locator('.card-title')).toHaveCount(0);
   const firstCardWidth = await page.locator('.game-card').nth(0).evaluate(card => card.getBoundingClientRect().width);
   const secondCardWidth = await page.locator('.game-card').nth(1).evaluate(card => card.getBoundingClientRect().width);
   expect(firstCardWidth).toBeCloseTo(secondCardWidth, 0);

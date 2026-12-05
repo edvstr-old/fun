@@ -157,6 +157,25 @@ button { color: inherit; }
     rgba(7, 7, 14, .74);
 }
 
+.card-title {
+  position: absolute;
+  z-index: 5;
+  left: 22px;
+  bottom: 17px;
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(26px, 3vw, 44px);
+  line-height: .9;
+  letter-spacing: -.055em;
+  text-shadow: 0 2px 20px #05050a;
+  pointer-events: none;
+}
+
+.card-title {
+  opacity: 1;
+  mix-blend-mode: screen;
+}
+
 .card-preview { position: absolute; inset: 0; }
 .card-preview canvas { width: 100%; height: 100%; }
 
@@ -170,18 +189,11 @@ button { color: inherit; }
   backdrop-filter: blur(24px);
   overflow: hidden;
   transform-origin: center;
-}
-
-.game-stage.stage-opening {
-  animation: stageIn .58s cubic-bezier(.16,.82,.22,1) both;
+  animation: stageIn .48s cubic-bezier(.2,.8,.2,1);
 }
 
 @keyframes stageIn {
-  from {
-    opacity: 0;
-    transform: translate(var(--zoom-x, 0), var(--zoom-y, 0)) scale(var(--zoom-scale-x, .88), var(--zoom-scale-y, .88));
-    filter: blur(7px);
-  }
+  from { opacity: 0; transform: scale(.88); filter: blur(8px); }
   to { opacity: 1; transform: scale(1); filter: blur(0); }
 }
 

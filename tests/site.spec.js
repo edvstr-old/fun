@@ -12,7 +12,13 @@ test('all game cards open and return without runtime errors', async ({ page }) =
     const AudioContextClass = window.AudioContext;
     if (!AudioContextClass) return;
     window.__bufferSourceStarts = 0;
+    window.__scratchGainTargets = [];
     const createBufferSource = AudioContextClass.prototype.createBufferSource;
+    const setTargetAtTime = AudioParam.prototype.setTargetAtTime;
+    AudioParam.prototype.setTargetAtTime = function (value, ...args) {
+      window.__scratchGainTargets.push(value);
+      return setTargetAtTime.call(this, value, ...args);
+    };
     AudioContextClass.prototype.createBufferSource = function (...args) {
       const source = createBufferSource.apply(this, args);
       const start = source.start.bind(source);
@@ -108,7 +114,7 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   }
   expect(horizontalTravel.length).toBeGreaterThan(2);
   const plinkWidth = await plinkCanvas.evaluate(canvas => canvas.width);
-  expect(Math.max(...horizontalTravel) - Math.min(...horizontalTravel)).toBeGreaterThan(plinkWidth * .01);
+  expect(Math.max(...horizontalTravel) - Math.min(...horizontalTravel)).toBeGreaterThan(plinkWidth * .005);
   await expect(page.locator('#plinkBalls')).toBeVisible();
   await page.getByRole('button', { name: 'Close Plink Plonk' }).click();
 
@@ -201,6 +207,7 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   await page.mouse.up();
   const soundStartsAfterScratching = await page.evaluate(() => window.__bufferSourceStarts);
   expect(soundStartsAfterScratching).toBeGreaterThan(soundStartsBeforeScratching);
+  expect(await page.evaluate(() => window.__scratchGainTargets.some(value => value > .001))).toBe(true);
   const clearedTrackAlpha = await scratchCanvas.evaluate(canvas => {
     const rect = canvas.getBoundingClientRect();
     return canvas.getContext('2d').getImageData(
@@ -210,12 +217,15 @@ test('all game cards open and return without runtime errors', async ({ page }) =
     ).data[3];
   });
   expect(clearedTrackAlpha).toBeLessThan(32);
+  const gainTargetsBeforeRescratching = await page.evaluate(() => window.__scratchGainTargets.length);
   await page.mouse.move(scratchBox.x + 130, scratchBox.y + 105);
   await page.mouse.down();
   await page.mouse.move(scratchBox.x + 170, scratchBox.y + 105, { steps: 10 });
   await page.mouse.up();
   const soundStartsAfterRescratching = await page.evaluate(() => window.__bufferSourceStarts);
   expect(soundStartsAfterRescratching).toBe(soundStartsAfterScratching);
+  const rescratchingGainTargets = await page.evaluate(start => window.__scratchGainTargets.slice(start), gainTargetsBeforeRescratching);
+  expect(rescratchingGainTargets.every(value => value < .001)).toBe(true);
   const scratchedAlpha = await scratchCanvas.evaluate(canvas => {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;

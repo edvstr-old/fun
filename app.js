@@ -331,11 +331,10 @@ function startLotteryScratch() {
   if (ctx.state === "suspended") ctx.resume();
   const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 8), ctx.sampleRate);
   const samples = buffer.getChannelData(0);
-  let lowNoise = 0;
+  let brown = 0;
   for (let i = 0; i < samples.length; i++) {
-    const white = Math.random() * 2 - 1;
-    lowNoise = lowNoise * .94 + white * .06;
-    samples[i] = lowNoise * .7 + white * .12;
+    brown = (brown + .025 * (Math.random() * 2 - 1)) / 1.025;
+    samples[i] = brown * 8 + (Math.random() * 2 - 1) * .4;
   }
 
   const noise = ctx.createBufferSource();
@@ -345,9 +344,9 @@ function startLotteryScratch() {
   noise.buffer = buffer;
   noise.loop = true;
   highpass.type = "highpass";
-  highpass.frequency.value = 320;
+  highpass.frequency.value = 240;
   lowpass.type = "lowpass";
-  lowpass.frequency.value = 2100;
+  lowpass.frequency.value = 3200;
   gain.gain.setValueAtTime(.0001, ctx.currentTime);
   noise.connect(highpass).connect(lowpass).connect(gain).connect(ctx.destination);
   noise.start();
@@ -357,9 +356,9 @@ function startLotteryScratch() {
 function updateLotteryScratch(scrape, intensity) {
   if (!scrape) return;
   const now = audioTone.ctx.currentTime;
-  const volume = intensity > 0 && state.sound ? .035 * state.volume * Math.min(1, intensity) : .0001;
-  scrape.gain.gain.setTargetAtTime(volume, now, intensity > 0 ? .012 : .06);
-  scrape.lowpass.frequency.setTargetAtTime(1500 + Math.min(1, intensity) * 700, now, .025);
+  const volume = intensity > 0 && state.sound ? .075 * state.volume * intensity : .0001;
+  scrape.gain.gain.setTargetAtTime(volume, now, intensity > 0 ? .025 : .045);
+  scrape.lowpass.frequency.setTargetAtTime(2500 + intensity * 1500, now, .03);
 }
 
 function stopLotteryScratch(scrape) {
@@ -956,6 +955,27 @@ function renderScratchy(content) {
     return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
   }
 
+  function foilCoverage(from, to, rect) {
+    const startX = from.x * foil.width, startY = from.y * foil.height;
+    const endX = to.x * foil.width, endY = to.y * foil.height;
+    const left = Math.max(0, Math.floor(Math.min(startX, endX)));
+    const top = Math.max(0, Math.floor(Math.min(startY, endY)));
+    const right = Math.min(foil.width - 1, Math.ceil(Math.max(startX, endX)));
+    const bottom = Math.min(foil.height - 1, Math.ceil(Math.max(startY, endY)));
+    const width = right - left + 1, height = bottom - top + 1;
+    const pixels = ctx.getImageData(left, top, width, height).data;
+    const distance = Math.hypot((to.x - from.x) * rect.width, (to.y - from.y) * rect.height);
+    const samples = Math.max(2, Math.ceil(distance / 6));
+    let covered = 0;
+    for (let i = 0; i <= samples; i++) {
+      const progress = i / samples;
+      const x = Math.max(left, Math.min(right, Math.round(startX + (endX - startX) * progress)));
+      const y = Math.max(top, Math.min(bottom, Math.round(startY + (endY - startY) * progress)));
+      if (pixels[((y - top) * width + x - left) * 4 + 3] > 16) covered++;
+    }
+    return covered / (samples + 1);
+  }
+
   function measureCoverage() {
     const { width, height } = foil;
     const pixels = ctx.getImageData(0, 0, width, height).data;
@@ -998,25 +1018,23 @@ function renderScratchy(content) {
     const previous = activeStroke.points.at(-1);
     const rect = foil.getBoundingClientRect();
     const distance = Math.hypot((p.x - previous.x) * rect.width, (p.y - previous.y) * rect.height);
-    const pixelX = Math.max(0, Math.min(foil.width - 1, Math.round(p.x * foil.width)));
-    const pixelY = Math.max(0, Math.min(foil.height - 1, Math.round(p.y * foil.height)));
-    const overFoil = ctx.getImageData(pixelX, pixelY, 1, 1).data[3] > 16;
+    const coverage = foilCoverage(previous, p, rect);
     activeStroke.points.push(p);
     paintStroke({ points: [activeStroke.points.at(-2), p] }, rect.width, rect.height);
     moveCount++;
     const now = performance.now();
-    if (distance > .1 && overFoil) {
+    if (distance > .1 && coverage > 0) {
       if (!scratchAudio && state.sound) scratchAudio = startLotteryScratch();
       const elapsed = Math.max(12, now - lastSound);
       const speed = distance / elapsed;
-      updateLotteryScratch(scratchAudio, Math.min(1.4, .35 + speed));
+      updateLotteryScratch(scratchAudio, Math.min(1.4, .35 + speed) * Math.sqrt(coverage));
       clearTimeout(scratchSilenceTimer);
       scratchSilenceTimer = setTimeout(() => {
         updateLotteryScratch(scratchAudio, 0);
         scratchSilenceTimer = null;
       }, Math.min(500, Math.max(220, elapsed * 2.5)));
       lastSound = now;
-    } else if (!overFoil) {
+    } else if (coverage === 0) {
       clearTimeout(scratchSilenceTimer);
       scratchSilenceTimer = null;
       updateLotteryScratch(scratchAudio, 0);

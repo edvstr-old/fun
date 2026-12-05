@@ -18,7 +18,8 @@ const state = {
   volume: 0.55,
   current: null,
   animation: null,
-  cleanup: null
+  cleanup: null,
+  stageAnimationEnd: null
 };
 
 function load(key, fallback) {
@@ -109,24 +110,36 @@ function openGame(id) {
   stage.hidden = false;
   stage.innerHTML = `<div class="stage-header"><h2>${game.name}</h2><button class="icon-button" id="closeGame" aria-label="Close ${game.name}">×</button></div><div class="stage-content" id="stageContent"></div>`;
   $("#closeGame").addEventListener("click", closeGame);
-  const content = $("#stageContent");
-  if (id === "spinner") renderSpinner(content);
-  if (id === "plink") renderPlink(content);
-  if (id === "blobby") renderBlobby(content);
-  if (id === "bubbly") renderBubbly(content);
-  if (id === "rippledrop") renderRippledrop(content);
-  if (id === "drawsound") renderDrawsound(content);
-  if (id === "mirror") renderMirror(content);
-  if (id === "scratchy") renderScratchy(content);
+  const onStageAnimationEnd = event => {
+    if (event.target !== stage) return;
+    stage.removeEventListener("animationend", onStageAnimationEnd);
+    state.stageAnimationEnd = null;
+    if (state.current !== id || stage.hidden) return;
+    const content = $("#stageContent");
+    if (id === "spinner") renderSpinner(content);
+    if (id === "plink") renderPlink(content);
+    if (id === "blobby") renderBlobby(content);
+    if (id === "bubbly") renderBubbly(content);
+    if (id === "rippledrop") renderRippledrop(content);
+    if (id === "drawsound") renderDrawsound(content);
+    if (id === "mirror") renderMirror(content);
+    if (id === "scratchy") renderScratchy(content);
+  };
+  state.stageAnimationEnd = onStageAnimationEnd;
+  stage.addEventListener("animationend", onStageAnimationEnd);
 }
 
 function closeGame() {
+  const stage = $("#gameStage");
+  if (state.stageAnimationEnd) {
+    stage.removeEventListener("animationend", state.stageAnimationEnd);
+    state.stageAnimationEnd = null;
+  }
   if (state.animation) cancelAnimationFrame(state.animation);
   state.animation = null;
   if (state.cleanup) state.cleanup();
   state.cleanup = null;
   state.current = null;
-  const stage = $("#gameStage");
   stage.hidden = true;
   stage.innerHTML = "";
   $("#hub").style.opacity = "1";
@@ -517,7 +530,7 @@ function renderPlink(content) {
     balls.forEach(b=>{
       const substeps=Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)/3));
       for(let substep=0;substep<substeps;substep++){
-        b.vy+=.14/substeps;
+        b.vy+=.36/substeps;
         b.x+=b.vx/substeps;
         b.y+=b.vy/substeps;
         pegs.forEach(p=>{
@@ -529,7 +542,7 @@ function renderPlink(content) {
             if(normalVelocity<0){
               b.vx-=1.72*normalVelocity*nx;
               b.vy-=1.72*normalVelocity*ny;
-              b.vx+=(Math.random()-.5)*.7;
+              b.vx+=(Math.random()<.5?-1:1)*(.8+Math.random()*.6);
               if(Math.random()>.4)audioTone(240+Math.random()*180,.025,"triangle",.025);
             }
           }
@@ -560,9 +573,9 @@ function renderPlink(content) {
     for(let i=0;i<count;i++){
       setTimeout(()=>{
         balls.push({
-          x:rect.width/2+(Math.random()-.5)*14,
+          x:rect.width/2,
           y:25,
-          vx:(Math.random()-.5)*1.6,
+          vx:0,
           vy:0,
           done:false
         });

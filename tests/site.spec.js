@@ -37,6 +37,7 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   for (const name of ['Spinner', 'Plink Plonk', 'Blobby', 'Bubbly', 'Rippledrop', 'Drawsound', 'Mirror Drawing', 'Scratchy']) {
     await page.getByRole('button', { name: `Open ${name}` }).click();
     await expect(page.locator('.stage-header h2')).toHaveText(name);
+    await expect(page.locator('#stageContent canvas').first()).toBeVisible();
     await page.getByRole('button', { name: `Close ${name}` }).click();
   }
 
@@ -107,7 +108,7 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   }
   expect(horizontalTravel.length).toBeGreaterThan(2);
   const plinkWidth = await plinkCanvas.evaluate(canvas => canvas.width);
-  expect(Math.max(...horizontalTravel) - Math.min(...horizontalTravel)).toBeGreaterThan(plinkWidth * .005);
+  expect(Math.max(...horizontalTravel) - Math.min(...horizontalTravel)).toBeGreaterThan(plinkWidth * .01);
   await expect(page.locator('#plinkBalls')).toBeVisible();
   await page.getByRole('button', { name: 'Close Plink Plonk' }).click();
 

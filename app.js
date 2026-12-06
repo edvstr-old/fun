@@ -1003,14 +1003,19 @@ function renderScratchy(content) {
     status.textContent = `${Math.round(measureCoverage() * 100)}% scratched. Reveal all when you're ready.`;
   }
 
+  function ensureScratchAudio() {
+    if (!scratchAudio && state.sound) scratchAudio = startLotteryScratch();
+    return scratchAudio;
+  }
+
   foil.addEventListener("pointerdown", event => {
     if (revealed) return;
     foil.setPointerCapture(event.pointerId);
-    activeStroke = { points: [point(event)] };
+    const startPoint = point(event);
+    activeStroke = { points: [startPoint] };
     strokes.push(activeStroke);
     lastSound = performance.now();
-    const rect = foil.getBoundingClientRect();
-    paintStroke(activeStroke, rect.width, rect.height);
+    if (foilCoverage(startPoint, startPoint, foil.getBoundingClientRect()) > 0) ensureScratchAudio();
   });
   foil.addEventListener("pointermove", event => {
     if (!activeStroke || revealed) return;
@@ -1023,11 +1028,9 @@ function renderScratchy(content) {
     paintStroke({ points: [activeStroke.points.at(-2), p] }, rect.width, rect.height);
     moveCount++;
     const now = performance.now();
-    if (distance > .1 && coverage > 0) {
-      if (!scratchAudio && state.sound) scratchAudio = startLotteryScratch();
-      const elapsed = Math.max(12, now - lastSound);
-      const speed = distance / elapsed;
-      updateLotteryScratch(scratchAudio, Math.min(1.4, .35 + speed) * Math.sqrt(coverage));
+    const elapsed = now - lastSound;
+    if (distance > 0 && coverage > 0) {
+      updateLotteryScratch(ensureScratchAudio(), 1);
       clearTimeout(scratchSilenceTimer);
       scratchSilenceTimer = setTimeout(() => {
         updateLotteryScratch(scratchAudio, 0);

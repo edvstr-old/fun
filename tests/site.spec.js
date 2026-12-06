@@ -14,10 +14,15 @@ test('all game cards open and return without runtime errors', async ({ page }) =
     window.__bufferSourceStarts = 0;
     window.__scratchGainTargets = [];
     const createBufferSource = AudioContextClass.prototype.createBufferSource;
-    const setTargetAtTime = AudioParam.prototype.setTargetAtTime;
-    AudioParam.prototype.setTargetAtTime = function (value, ...args) {
-      window.__scratchGainTargets.push(value);
-      return setTargetAtTime.call(this, value, ...args);
+    const createGain = AudioContextClass.prototype.createGain;
+    AudioContextClass.prototype.createGain = function (...args) {
+      const gainNode = createGain.apply(this, args);
+      const setTargetAtTime = gainNode.gain.setTargetAtTime.bind(gainNode.gain);
+      gainNode.gain.setTargetAtTime = (value, ...targetArgs) => {
+        window.__scratchGainTargets.push(value);
+        return setTargetAtTime(value, ...targetArgs);
+      };
+      return gainNode;
     };
     AudioContextClass.prototype.createBufferSource = function (...args) {
       const source = createBufferSource.apply(this, args);
@@ -242,6 +247,18 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   await expect(page.locator('#scratchStatus')).toHaveText('Rainbow revealed!');
   await page.getByRole('button', { name: 'New card' }).click();
   await expect(page.locator('#scratchStatus')).toHaveText('Scratch to reveal the rainbow.');
+  const slowScratchGainStart = await page.evaluate(() => window.__scratchGainTargets.length);
+  await page.mouse.move(scratchBox.x + 100, scratchBox.y + 100);
+  await page.mouse.down();
+  for (let step = 1; step <= 3; step++) {
+    await page.waitForTimeout(150);
+    await page.mouse.move(scratchBox.x + 100 + step * 3, scratchBox.y + 100, { steps: 2 });
+  }
+  await page.mouse.up();
+  const slowScratchGainTargets = await page.evaluate(start => window.__scratchGainTargets.slice(start), slowScratchGainStart);
+  const audibleSlowScratchTargets = slowScratchGainTargets.filter(value => value > .001);
+  expect(audibleSlowScratchTargets.length).toBeGreaterThan(0);
+  expect(Math.max(...audibleSlowScratchTargets) - Math.min(...audibleSlowScratchTargets)).toBeLessThan(1e-8);
   await page.getByRole('button', { name: 'Close Scratchy' }).click();
 
   await page.getByRole('button', { name: 'Open settings' }).click();

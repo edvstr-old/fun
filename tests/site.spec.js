@@ -259,6 +259,7 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   const audibleSlowScratchTargets = slowScratchGainTargets.filter(value => value > .001);
   expect(audibleSlowScratchTargets.length).toBeGreaterThan(0);
   expect(Math.max(...audibleSlowScratchTargets) - Math.min(...audibleSlowScratchTargets)).toBeLessThan(1e-8);
+  expect(slowScratchGainTargets.slice(0, -1).every(value => value > .001)).toBe(true);
   await page.getByRole('button', { name: 'Close Scratchy' }).click();
 
   await page.getByRole('button', { name: 'Open settings' }).click();

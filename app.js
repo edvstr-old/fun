@@ -356,7 +356,7 @@ function startLotteryScratch() {
 function updateLotteryScratch(scrape, intensity) {
   if (!scrape) return;
   const now = audioTone.ctx.currentTime;
-  const volume = intensity > 0 && state.sound ? .075 * state.volume * intensity : .0001;
+  const volume = intensity > 0 && state.sound ? .18 * state.volume * intensity : .0001;
   scrape.gain.gain.setTargetAtTime(volume, now, intensity > 0 ? .025 : .045);
   scrape.lowpass.frequency.setTargetAtTime(2500 + intensity * 1500, now, .03);
 }
@@ -865,9 +865,9 @@ function renderScratchy(content) {
   let activeStroke = null;
   let scratchAudio = null;
   let scratchSilenceTimer = null;
+  let scratchIsAudible = false;
   let revealed = false;
   let moveCount = 0;
-  let lastSound = 0;
 
   function resize() {
     const rect = board.getBoundingClientRect();
@@ -1014,7 +1014,7 @@ function renderScratchy(content) {
     const startPoint = point(event);
     activeStroke = { points: [startPoint] };
     strokes.push(activeStroke);
-    lastSound = performance.now();
+    scratchIsAudible = false;
     if (foilCoverage(startPoint, startPoint, foil.getBoundingClientRect()) > 0) ensureScratchAudio();
   });
   foil.addEventListener("pointermove", event => {
@@ -1027,26 +1027,26 @@ function renderScratchy(content) {
     activeStroke.points.push(p);
     paintStroke({ points: [activeStroke.points.at(-2), p] }, rect.width, rect.height);
     moveCount++;
-    const now = performance.now();
-    const elapsed = now - lastSound;
-    if (distance > 0 && coverage > 0) {
-      updateLotteryScratch(ensureScratchAudio(), 1);
-      clearTimeout(scratchSilenceTimer);
-      scratchSilenceTimer = setTimeout(() => {
-        updateLotteryScratch(scratchAudio, 0);
-        scratchSilenceTimer = null;
-      }, Math.min(500, Math.max(220, elapsed * 2.5)));
-      lastSound = now;
-    } else if (coverage === 0) {
-      clearTimeout(scratchSilenceTimer);
-      scratchSilenceTimer = null;
-      updateLotteryScratch(scratchAudio, 0);
+    if (distance > 0) {
+      if (coverage > 0) {
+        updateLotteryScratch(ensureScratchAudio(), 1);
+        scratchIsAudible = Boolean(scratchAudio);
+      }
+      if (scratchIsAudible) {
+        clearTimeout(scratchSilenceTimer);
+        scratchSilenceTimer = setTimeout(() => {
+          updateLotteryScratch(scratchAudio, 0);
+          scratchIsAudible = false;
+          scratchSilenceTimer = null;
+        }, 260);
+      }
     }
     if (moveCount % 8 === 0) finish();
   });
   foil.addEventListener("pointerup", () => {
     activeStroke = null;
     clearTimeout(scratchSilenceTimer);
+    scratchIsAudible = false;
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
     finish();
@@ -1054,12 +1054,18 @@ function renderScratchy(content) {
   foil.addEventListener("pointercancel", () => {
     activeStroke = null;
     clearTimeout(scratchSilenceTimer);
+    scratchIsAudible = false;
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
     finish();
   });
   $("#scratchReveal").addEventListener("click", () => finish(true));
   $("#scratchReset").addEventListener("click", () => {
+    clearTimeout(scratchSilenceTimer);
+    scratchSilenceTimer = null;
+    scratchIsAudible = false;
+    stopLotteryScratch(scratchAudio);
+    scratchAudio = null;
     strokes = [];
     activeStroke = null;
     revealed = false;
@@ -1074,6 +1080,8 @@ function renderScratchy(content) {
   state.cleanup = () => {
     observer.disconnect();
     clearTimeout(scratchSilenceTimer);
+    scratchSilenceTimer = null;
+    scratchIsAudible = false;
     stopLotteryScratch(scratchAudio);
     scratchAudio = null;
   };

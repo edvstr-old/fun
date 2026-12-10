@@ -249,7 +249,7 @@ function initialiseCardPreviews() {
       ctx.textAlign = "left";
       ctx.textBaseline = "bottom";
       ctx.font = `500 ${name==="Mirror Drawing" || name==="Mirrorsound"?35:42}px Georgia, serif`;
-      ctx.fillText(name, 22, h-18);
+      ctx.fillText(name, 22, h-18, Math.max(0, w-44));
       ctx.restore();
     });
     if (!state.calm) requestAnimationFrame(draw);

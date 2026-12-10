@@ -34,6 +34,25 @@ test('master volume supports amplification and remembers the selected level', as
   await expect(page.locator('#volumeValue')).toHaveText('1000%');
 });
 
+test('front-page card titles fit at desktop and mobile widths', async ({ page }) => {
+  await page.goto('/');
+
+  for (const width of [1280, 901, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const clippedTitles = await page.locator('.game-card').evaluateAll(cards =>
+      cards.flatMap(card => {
+        const title = card.querySelector('.card-title');
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        return range.getBoundingClientRect().right > card.getBoundingClientRect().right - 8
+          ? [title.textContent]
+          : [];
+      })
+    );
+    expect(clippedTitles, `card title clipped at ${width}px`).toEqual([]);
+  }
+});
+
 test('all game cards open and return without runtime errors', async ({ page }) => {
   test.setTimeout(60_000);
   const errors = [];

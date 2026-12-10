@@ -1,5 +1,39 @@
 const { test, expect } = require('@playwright/test');
 
+test('master volume supports amplification and remembers the selected level', async ({ page }) => {
+  await page.addInitScript(() => {
+    const AudioContextClass = window.AudioContext;
+    if (!AudioContextClass) return;
+    window.__audioGainValues = [];
+    const createGain = AudioContextClass.prototype.createGain;
+    AudioContextClass.prototype.createGain = function (...args) {
+      const gainNode = createGain.apply(this, args);
+      const setValueAtTime = gainNode.gain.setValueAtTime.bind(gainNode.gain);
+      gainNode.gain.setValueAtTime = (value, ...targetArgs) => {
+        window.__audioGainValues.push(value);
+        return setValueAtTime(value, ...targetArgs);
+      };
+      return gainNode;
+    };
+  });
+
+  await page.goto('/');
+  const volumeControl = page.getByRole('slider', { name: 'Master volume' });
+  await expect(volumeControl).toHaveAttribute('max', '1000');
+  await volumeControl.evaluate(input => {
+    input.value = '1000';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page.locator('#volumeValue')).toHaveText('1000%');
+  await page.getByRole('button', { name: 'Toggle sound' }).click();
+  await page.getByRole('button', { name: 'Toggle sound' }).click();
+  await expect.poll(() => page.evaluate(() => window.__audioGainValues)).toContain(1.2);
+  expect(await page.evaluate(() => localStorage.getItem('dopamine-volume'))).toBe('1000');
+  await page.reload();
+  await expect(volumeControl).toHaveValue('1000');
+  await expect(page.locator('#volumeValue')).toHaveText('1000%');
+});
+
 test('all game cards open and return without runtime errors', async ({ page }) => {
   test.setTimeout(60_000);
   const errors = [];
@@ -12,9 +46,20 @@ test('all game cards open and return without runtime errors', async ({ page }) =
     const AudioContextClass = window.AudioContext;
     if (!AudioContextClass) return;
     window.__bufferSourceStarts = 0;
+    window.__oscillatorStarts = 0;
     window.__scratchGainTargets = [];
     const createBufferSource = AudioContextClass.prototype.createBufferSource;
+    const createOscillator = AudioContextClass.prototype.createOscillator;
     const createGain = AudioContextClass.prototype.createGain;
+    AudioContextClass.prototype.createOscillator = function (...args) {
+      const oscillator = createOscillator.apply(this, args);
+      const start = oscillator.start.bind(oscillator);
+      oscillator.start = (...startArgs) => {
+        window.__oscillatorStarts++;
+        return start(...startArgs);
+      };
+      return oscillator;
+    };
     AudioContextClass.prototype.createGain = function (...args) {
       const gainNode = createGain.apply(this, args);
       const setTargetAtTime = gainNode.gain.setTargetAtTime.bind(gainNode.gain);
@@ -36,7 +81,7 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   });
 
   await page.goto('/');
-  await expect(page.locator('.game-card')).toHaveCount(8);
+  await expect(page.locator('.game-card')).toHaveCount(9);
   const firstCardWidth = await page.locator('.game-card').nth(0).evaluate(card => card.getBoundingClientRect().width);
   const secondCardWidth = await page.locator('.game-card').nth(1).evaluate(card => card.getBoundingClientRect().width);
   expect(firstCardWidth).toBeCloseTo(secondCardWidth, 0);
@@ -45,7 +90,7 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   expect(mobileCardWidths[0]).toBeCloseTo(mobileCardWidths[1], 0);
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  for (const name of ['Spinner', 'Plink Plonk', 'Blobby', 'Bubbly', 'Rippledrop', 'Drawsound', 'Mirror Drawing', 'Scratchy']) {
+  for (const name of ['Spinner', 'Plink Plonk', 'Blobby', 'Bubbly', 'Rippledrop', 'Drawsound', 'Mirror Drawing', 'Mirrorsound', 'Scratchy']) {
     await page.getByRole('button', { name: `Open ${name}` }).click();
     await expect(page.locator('.stage-header h2')).toHaveText(name);
     await expect(page.locator('#stageContent canvas').first()).toBeVisible();
@@ -185,6 +230,38 @@ test('all game cards open and return without runtime errors', async ({ page }) =
   expect(mirroredAlphas[1]).toBeGreaterThan(0);
   expect(Math.abs(mirroredAlphas[1] - mirroredAlphas[0])).toBeLessThan(Math.max(...mirroredAlphas) * .05);
   await page.getByRole('button', { name: 'Close Mirror Drawing' }).click();
+
+  await page.getByRole('button', { name: 'Open Mirrorsound' }).click();
+  await page.waitForTimeout(600);
+  const mirrorsoundCanvas = page.locator('.stage-canvas');
+  const mirrorsoundBox = await mirrorsoundCanvas.boundingBox();
+  const oscillatorStartsBeforeDrawing = await page.evaluate(() => window.__oscillatorStarts);
+  await page.mouse.move(mirrorsoundBox.x + mirrorsoundBox.width / 2 - 80, mirrorsoundBox.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(mirrorsoundBox.x + mirrorsoundBox.width / 2 - 80, mirrorsoundBox.y + 180, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.__oscillatorStarts)).toBeGreaterThan(oscillatorStartsBeforeDrawing);
+  const mirrorsoundAlphas = await mirrorsoundCanvas.evaluate(canvas => {
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext('2d');
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const x = Math.round((rect.width / 2 - 80) * scaleX);
+    const mirroredX = Math.round((rect.width / 2 + 80) * scaleX);
+    const y = Math.round(140 * scaleY);
+    return [x, mirroredX].map(sampleX => {
+      let total = 0;
+      for (let dy = -6; dy <= 6; dy++) {
+        for (let dx = -6; dx <= 6; dx++) {
+          total += ctx.getImageData(sampleX + dx, y + dy, 1, 1).data[3];
+        }
+      }
+      return total;
+    });
+  });
+  expect(mirrorsoundAlphas[0]).toBeGreaterThan(0);
+  expect(mirrorsoundAlphas[1]).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Close Mirrorsound' }).click();
 
   await page.getByRole('button', { name: 'Open Scratchy' }).click();
   await page.waitForTimeout(600);

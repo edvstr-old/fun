@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#05050a" />
     <title>Dopamine</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><circle cx=%2232%22 cy=%2232%22 r=%2228%22 fill=%22%2305050a%22 stroke=%22%23bb98ff%22 stroke-width=%224%22/><circle cx=%2232%22 cy=%2232%22 r=%228%22 fill=%22%23f7f5ff%22/></svg>" />
-    <link rel="stylesheet" href="./styles.css?v=cards-v3" />
+    <link rel="stylesheet" href="./styles.css?v=sound-control-v1" />
   </head>
   <body>
     <canvas id="ambientCanvas" aria-hidden="true"></canvas>
@@ -16,9 +16,16 @@
         <span>DO P AMINE</span>
       </button>
       <div class="top-actions">
-        <button class="icon-button" id="soundButton" aria-label="Toggle sound" aria-pressed="false">
-          <span id="soundIcon">◖))</span>
-        </button>
+        <div class="sound-control">
+          <button class="icon-button" id="soundButton" aria-label="Toggle sound" aria-pressed="false">
+            <span id="soundIcon">◖))</span>
+          </button>
+          <label class="volume-control">
+            <span class="visually-hidden">Master volume</span>
+            <input id="volumeControl" type="range" min="0" max="1000" value="55" />
+            <output id="volumeValue" for="volumeControl">55%</output>
+          </label>
+        </div>
         <button class="icon-button" id="calmButton" aria-label="Toggle calm mode" aria-pressed="false">○</button>
         <button class="icon-button" id="settingsButton" aria-label="Open settings">•••</button>
       </div>
@@ -45,10 +52,6 @@
           <button class="icon-button" value="cancel" aria-label="Close settings">×</button>
         </div>
         <label class="setting-row">
-          <span>Master volume</span>
-          <input id="volumeControl" type="range" min="0" max="100" value="55" />
-        </label>
-        <label class="setting-row">
           <span>Reduced motion</span>
           <input id="motionControl" type="checkbox" />
         </label>
@@ -56,6 +59,6 @@
       </form>
     </dialog>
 
-    <script src="./app.js?v=site-fixes-v11"></script>
+    <script src="./app.js?v=mirrorsound-v1"></script>
   </body>
 </html>

@@ -9,13 +9,14 @@ const games = [
   { id: "rippledrop", name: "Rippledrop", subtitle: "Catch the perfect pulse" },
   { id: "drawsound", name: "Drawsound", subtitle: "Draw a soundscape" },
   { id: "mirror", name: "Mirror Drawing", subtitle: "Reflect a colourful drawing" },
+  { id: "mirrorsound", name: "Mirrorsound", subtitle: "Draw mirrored melodies" },
   { id: "scratchy", name: "Scratchy", subtitle: "Scratch to find the rainbow" }
 ];
 
 const state = {
   sound: load("dopamine-sound", true),
   calm: false,
-  volume: 0.55,
+  volume: loadVolume(),
   current: null,
   animation: null,
   cleanup: null,
@@ -25,6 +26,10 @@ const state = {
 function load(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
   catch { return fallback; }
+}
+function loadVolume() {
+  const saved = Number(load("dopamine-volume", 55));
+  return Number.isFinite(saved) ? Math.min(1000, Math.max(0, saved)) / 100 : 0.55;
 }
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); }
@@ -123,6 +128,7 @@ function openGame(id) {
     if (id === "rippledrop") renderRippledrop(content);
     if (id === "drawsound") renderDrawsound(content);
     if (id === "mirror") renderMirror(content);
+    if (id === "mirrorsound") renderMirror(content, true);
     if (id === "scratchy") renderScratchy(content);
   };
   state.stageAnimationEnd = onStageAnimationEnd;
@@ -215,7 +221,7 @@ function initialiseCardPreviews() {
         }
         ctx.strokeStyle="#9d78ff";ctx.lineWidth=3;ctx.shadowBlur=12;ctx.shadowColor="#9d78ff";ctx.stroke();ctx.shadowBlur=0;
         ctx.fillStyle="#d6d1ff";[.28,.43,.61,.73].forEach((n,i)=>{ctx.beginPath();ctx.arc(w*n,h*(.38+(i%2)*.18),4,0,Math.PI*2);ctx.fill();});
-      } else if (id === "mirror") {
+      } else if (id === "mirror" || id === "mirrorsound") {
         const cx=w*.5,cy=h*.5;
         ctx.strokeStyle="rgba(196,205,255,.5)";
         ctx.strokeRect(w*.34,h*.18,w*.32,h*.64);
@@ -242,7 +248,7 @@ function initialiseCardPreviews() {
       ctx.fillStyle = "#fff";
       ctx.textAlign = "left";
       ctx.textBaseline = "bottom";
-      ctx.font = `500 ${name==="Mirror Drawing"?35:42}px Georgia, serif`;
+      ctx.font = `500 ${name==="Mirror Drawing" || name==="Mirrorsound"?35:42}px Georgia, serif`;
       ctx.fillText(name, 22, h-18);
       ctx.restore();
     });
@@ -385,8 +391,14 @@ $("#calmButton").addEventListener("click", () => {
 
 const settings = $("#settingsDialog");
 $("#settingsButton").addEventListener("click", () => settings.showModal());
-$("#volumeControl").addEventListener("input", event => {
+const volumeControl = $("#volumeControl");
+const volumeValue = $("#volumeValue");
+volumeControl.value = String(Math.round(state.volume * 100));
+volumeValue.value = `${volumeControl.value}%`;
+volumeControl.addEventListener("input", event => {
   state.volume = Number(event.target.value) / 100;
+  volumeValue.value = `${event.target.value}%`;
+  save("dopamine-volume", Number(event.target.value));
 });
 $("#motionControl").addEventListener("change", event => {
   state.calm = event.target.checked;
@@ -797,11 +809,14 @@ function renderDrawsound(content) {
   redraw();
 }
 
-function renderMirror(content) {
+function renderMirror(content, soundOnDraw = false) {
   const canvas=createStageCanvas(content),ctx=canvas.getContext("2d");
-  let lines=load("mirror-lines",[]);
-  let drawing=false,current=null;
-  const deck=createDeck(content,`<button class="primary-button" id="mirrorClear">Clear</button><button class="secondary-button" id="mirrorSave">Save</button>`);
+  const storageKey = soundOnDraw ? "mirrorsound-lines" : "mirror-lines";
+  const clearButton = soundOnDraw ? "mirrorsoundClear" : "mirrorClear";
+  const saveButton = soundOnDraw ? "mirrorsoundSave" : "mirrorSave";
+  let lines=load(storageKey,[]);
+  let drawing=false,current=null,lastToneAt=0;
+  const deck=createDeck(content,`<button class="primary-button" id="${clearButton}">Clear</button><button class="secondary-button" id="${saveButton}">Save</button>`);
   function redraw(t=0){
     const rect=canvas.getBoundingRect?canvas.getBoundingRect():canvas.getBoundingClientRect();
     const w=rect.width,h=rect.height;
@@ -817,7 +832,7 @@ function renderMirror(content) {
     ctx.strokeRect(w*.16,h*.12,w*.68,h*.76);
     ctx.strokeRect(w*.23,h*.19,w*.54,h*.62);
     ctx.beginPath();ctx.moveTo(w*.16,h*.12);ctx.lineTo(w*.23,h*.19);ctx.moveTo(w*.84,h*.12);ctx.lineTo(w*.77,h*.19);ctx.moveTo(w*.16,h*.88);ctx.lineTo(w*.23,h*.81);ctx.moveTo(w*.84,h*.88);ctx.lineTo(w*.77,h*.81);ctx.stroke();
-    lines.forEach(line=>{
+    [...lines,...(drawing&&current?[{points:current,colour:current.colour}]:[])].forEach(line=>{
       const points=line.points||[];
       if(!points.length)return;
       ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);
@@ -828,19 +843,29 @@ function renderMirror(content) {
     });
   }
   function point(event){const rect=canvas.getBoundingClientRect();return{x:event.clientX-rect.left,y:event.clientY-rect.top};}
-  canvas.addEventListener("pointerdown",event=>{drawing=true;canvas.setPointerCapture(event.pointerId);current=[point(event)];current.colour=`hsl(${Math.random()*360},90%,72%)`;});
-  canvas.addEventListener("pointermove",event=>{if(drawing){current.push(point(event));redraw();}});
+  function toneAt(p){const rect=canvas.getBoundingClientRect();return 180+(p.x/rect.width)*360+(1-p.y/rect.height)*360;}
+  canvas.addEventListener("pointerdown",event=>{
+    drawing=true;canvas.setPointerCapture(event.pointerId);current=[point(event)];current.colour=`hsl(${Math.random()*360},90%,72%)`;
+    if(soundOnDraw){audioTone(toneAt(current[0]),.06,"sine",.035);lastToneAt=performance.now();}
+  });
+  canvas.addEventListener("pointermove",event=>{
+    if(drawing){const p=point(event);current.push(p);redraw();
+      const now=performance.now();
+      if(soundOnDraw&&now-lastToneAt>=45){audioTone(toneAt(p),.06,"sine",.035);lastToneAt=now;}
+    }
+  });
   canvas.addEventListener("pointerup",()=>{
     if(drawing&&current&&current.length>1){
       lines.push({points:[...current],colour:current.colour});
-      save("mirror-lines",lines);
+      save(storageKey,lines);
     }
     drawing=false;
+    current=null;
     redraw();
   });
   lines=lines.map(line=>line.points?{points:line.points,colour:line.colour}:line);
-  $("#mirrorClear").addEventListener("click",()=>{lines=[];save("mirror-lines",lines);redraw();});
-  $("#mirrorSave").addEventListener("click",()=>{save("mirror-lines",lines);audioTone(520,.15,"triangle",.09);});
+  $(`#${clearButton}`).addEventListener("click",()=>{lines=[];save(storageKey,lines);redraw();});
+  $(`#${saveButton}`).addEventListener("click",()=>{save(storageKey,lines);audioTone(520,.15,"triangle",.09);});
   state.animation=requestAnimationFrame(function loop(){redraw();state.animation=requestAnimationFrame(loop);});
 }
 
